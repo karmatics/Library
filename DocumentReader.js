@@ -383,6 +383,7 @@ class DocumentReader {
 
       applyCss(css, 'DocumentReaderStyles');
     }
+
   async init() {
         this.container.innerHTML = '';
         globalThis._activeDocumentReader = this;
@@ -398,19 +399,43 @@ class DocumentReader {
           this.container.style.minHeight = '100vh';
         }
 
+        if (typeof LunoLoader !== 'undefined') {
+          if (typeof LunoLoader.ensureCommentsLoaded === 'function') {
+            try { await LunoLoader.ensureCommentsLoaded(); } catch (e) {}
+          }
+          if (typeof LunoLoader.ensurePartialEngineLoaded === 'function') {
+            try { await LunoLoader.ensurePartialEngineLoaded(); } catch (e) {}
+          }
+        }
+
         const savedTheme = localStorage.getItem('dr_theme') || 'dark';
         document.body.classList.remove('theme-dark', 'theme-blueprint', 'theme-phosphor');
-        if (savedTheme === 'blueprint') {
-          document.body.classList.add('theme-blueprint');
-        } else if (savedTheme === 'phosphor') {
-          document.body.classList.add('theme-phosphor');
-        } else {
-          document.body.classList.add('theme-dark');
-        }
+        if (savedTheme === 'blueprint') document.body.classList.add('theme-blueprint');
+        else if (savedTheme === 'phosphor') document.body.classList.add('theme-phosphor');
+        else document.body.classList.add('theme-dark');
 
         this._renderChrome();
         this.toggleTheme(savedTheme);
         this.renderCurrentDocument();
+
+        if (typeof UniversalCommentsOverlay !== 'undefined' && this.articleContainer) {
+          UniversalCommentsOverlay.attach(this.articleContainer, {
+            dossierId: this.options.dossierId || this.brandTitle,
+            getPageId: () => this.currentPageId
+          });
+        }
+
+        if (typeof MockServerAPI !== 'undefined' && typeof MockServerAPI.subscribe === 'function') {
+          this._unsubComments = MockServerAPI.subscribe(() => {
+            this._syncCommentsUiState();
+          });
+        }
+
+        if (typeof PartialDocumentEngine !== 'undefined' && typeof PartialDocumentEngine.subscribe === 'function') {
+          this._unsubPartial = PartialDocumentEngine.subscribe(() => {
+            this._syncPartialPills();
+          });
+        }
 
         const ItemNotes = this.itemNotes;
         if (ItemNotes && typeof ItemNotes.subscribe === 'function') {
@@ -426,28 +451,7 @@ class DocumentReader {
         this._keyboardTourHandler = (e) => {
           const tag = e.target?.tagName;
           if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
-
-          if (e.key === '[' || e.key === '{') {
-            const prevBtn = document.querySelector('#dr-notes-nav-dock button:first-child');
-            if (prevBtn) {
-              e.preventDefault();
-              prevBtn.click();
-            }
-          } else if (e.key === ']' || e.key === '}') {
-            const nextBtn = document.querySelectorAll('#dr-notes-nav-dock button')[1];
-            if (nextBtn) {
-              e.preventDefault();
-              nextBtn.click();
-            }
-          } else if ((e.altKey || e.metaKey) && (e.key === 'n' || e.key === 'N')) {
-            const curBlock = document.querySelector('.dr-block-wrapper.block-selected') ||
-                             document.querySelector('.dr-block-wrapper:hover');
-            if (curBlock) {
-              e.preventDefault();
-              const noteBtn = curBlock.querySelector('.dr-gutter-note-btn');
-              if (noteBtn) noteBtn.click();
-            }
-          } else if (e.key === 'Escape') {
+          if (e.key === 'Escape') {
             const menu = document.getElementById('dr-header-overflow-menu');
             if (menu) menu.remove();
           }
@@ -459,7 +463,6 @@ class DocumentReader {
           setTimeout(() => this.highlightTarget(parsed.anchorId), 300);
         }
       }
-
   _renderChrome() {
       this.navPageButtons = {};
       const resolveActiveSidePanel = () => {
@@ -467,6 +470,17 @@ class DocumentReader {
           globalThis._cadPlanInstance?.sidePanel || globalThis._homeSetupInstance?.sidePanel || globalThis._opusInstance?.sidePanel ||
           this.navSidePanel || null;
       };
+
+      const leftNavChildren = [];
+      const spaCtx = globalThis._lunoSpaHostContext || null;
+      if (spaCtx && typeof spaCtx.onNavigateHome === 'function') {
+        leftNavChildren.push(makeElement('button', {
+          className: 'dr-nav-btn primary',
+          id: 'dr-btn-spa-portal-home',
+          style: { padding: '5px 12px', fontSize: '0.78rem', borderRadius: '20px' },
+          onclick: () => spaCtx.onNavigateHome()
+        }, '← Portal'));
+      }
 
       const sidePanelBtn = makeElement('button', {
         className: 'dr-nav-btn', id: 'dr-btn-sidepanel-toggle', title: 'Toggle Navigation & Chapter Outline Sidebar',
@@ -477,6 +491,12 @@ class DocumentReader {
           else this.toggleNavigationSidePanel();
         }
       }, '☰ Chapters');
+      leftNavChildren.push(sidePanelBtn);
+
+      leftNavChildren.push(makeElement('div', { className: 'dr-brand', onclick: () => this.switchPage(this.pages[0]?.id) }, [
+        makeElement('span', { style: { fontSize: '1.1rem' } }, this.brandIcon),
+        makeElement('span', { style: { letterSpacing: '0.04em' } }, this.brandTitle)
+      ]));
 
       this.activeChapterBreadcrumb = makeElement('div', {
         id: 'dr-active-chapter-breadcrumb',
@@ -484,23 +504,45 @@ class DocumentReader {
       }, this.pages.find(p => p.id === this.currentPageId)?.title || this.brandTitle);
 
       const rightControls = [];
-      if (this.itemNotes && typeof this.itemNotes.openPromptBuilderDialog === 'function') {
-        this.directivesNavBtn = makeElement('button', {
-          className: 'dr-nav-btn', id: 'dr-btn-directives-compile', title: 'View & Compile Living Directives',
-          style: { padding: '5px 11px', fontSize: '0.76rem', fontWeight: '800', color: '#d2a8ff', borderColor: 'rgba(130, 87, 229, 0.55)', background: 'rgba(130, 87, 229, 0.14)', borderRadius: '16px' },
-          onclick: () => this.itemNotes.openPromptBuilderDialog(this)
-        }, '⚡ Directives');
-        rightControls.push(this.directivesNavBtn);
+      const dossierId = this.options.dossierId || this.brandTitle;
+
+      if (spaCtx && typeof spaCtx.onOpenComposed === 'function') {
+        this.composedNavBtn = makeElement('button', {
+          className: 'dr-nav-btn', id: 'dr-btn-view-composed',
+          style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.45)', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '16px' },
+          onclick: () => spaCtx.onOpenComposed()
+        }, '🧩 Composed Page');
+        rightControls.push(this.composedNavBtn);
       }
 
-      rightControls.push(makeElement('button', {
-        className: 'dr-nav-btn', id: 'dr-btn-clip-notes', title: 'Copy all attached notes + document references directly to clipboard',
-        style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '16px' },
-        onclick: (e) => this.copyNotesBundle(e.currentTarget)
-      }, '📋 Clip Notes'));
+      this.directivesNavBtn = makeElement('button', {
+        className: 'dr-nav-btn', id: 'dr-btn-comments-hub', title: 'Open Central Comments Hub (view, filter & combine comments)',
+        style: { padding: '5px 11px', fontSize: '0.76rem', fontWeight: '800', color: '#d2a8ff', borderColor: 'rgba(130, 87, 229, 0.55)', background: 'rgba(130, 87, 229, 0.14)', borderRadius: '16px' },
+        onclick: () => DocumentReader.openCommentsHub({ dossierId, reader: this })
+      }, '💬 Comments Hub');
+      rightControls.push(this.directivesNavBtn);
+
+      const visibleNow = DocumentReader.areInlineCommentsVisible();
+      this.toggleCommentsBtn = makeElement('button', {
+        className: 'dr-nav-btn', id: 'dr-btn-toggle-inline-comments', title: 'Show or Hide all inline comments in this document',
+        style: {
+          padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', borderRadius: '16px',
+          color: visibleNow ? '#10b981' : '#94a3b8',
+          borderColor: visibleNow ? 'rgba(16, 185, 129, 0.45)' : 'var(--dr-border)',
+          background: visibleNow ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255,255,255,0.03)'
+        },
+        onclick: () => {
+          const next = !DocumentReader.areInlineCommentsVisible();
+          DocumentReader.setInlineCommentsVisible(next);
+          this.toggleCommentsBtn.textContent = next ? '👁️ Comments: On' : '🙈 Comments: Off';
+          this.toggleCommentsBtn.style.color = next ? '#10b981' : '#94a3b8';
+          this.toggleCommentsBtn.style.borderColor = next ? 'rgba(16, 185, 129, 0.45)' : 'var(--dr-border)';
+          this._syncInlineCommentsForPage();
+        }
+      }, visibleNow ? '👁️ Comments: On' : '🙈 Comments: Off');
+      rightControls.push(this.toggleCommentsBtn);
 
       if (this.documentEditor && typeof this.documentEditor.openRevisionManager === 'function') {
-        const dossierId = this.options.dossierId || this.brandTitle;
         rightControls.push(makeElement('button', {
           className: 'dr-nav-btn', id: 'dr-btn-revisions-manager', title: 'View & Compile In-Situ Text Revisions',
           style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '700', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.45)', background: 'rgba(245, 158, 11, 0.08)', borderRadius: '16px' },
@@ -510,12 +552,12 @@ class DocumentReader {
 
       if (typeof CadPlanAardvark !== 'undefined') {
         rightControls.push(makeElement('button', {
-          className: 'dr-nav-btn', id: 'dr-btn-aardvark-toggle', title: 'Toggle Aardvark In-Situ Element Note Picker',
+          className: 'dr-nav-btn', id: 'dr-btn-aardvark-toggle', title: 'Toggle Aardvark In-Situ Comment Picker',
           style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '700', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.08)', borderRadius: '16px' },
           onclick: (e) => {
             const aard = this.aardvark || globalThis._portalInstance?.aardvark || globalThis._quoraToysAppInstance?.aardvark || globalThis._cadPlanInstance?.aardvark ||
               globalThis._economicsInstance?.aardvark || globalThis._homeSetupInstance?.aardvark || globalThis._opusInstance?.aardvark ||
-              (this._ownAardvark ||= (() => { const a = new CadPlanAardvark({ container: this.container, dossierId: this.options.dossierId || this.brandTitle, documentReader: this }); a.init(); return a; })());
+              (this._ownAardvark ||= (() => { const a = new CadPlanAardvark({ container: this.container, dossierId, documentReader: this }); a.init(); return a; })());
             aard.toggle();
             e.currentTarget.style.background = aard.isActive ? '#065f46' : 'rgba(16, 185, 129, 0.08)';
           }
@@ -535,13 +577,7 @@ class DocumentReader {
       }, '🌓'));
 
       this.navBar = makeElement('nav', { className: 'dr-nav-bar' }, [
-        makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } }, [
-          sidePanelBtn,
-          makeElement('div', { className: 'dr-brand', onclick: () => this.switchPage(this.pages[0]?.id) }, [
-            makeElement('span', { style: { fontSize: '1.1rem' } }, this.brandIcon),
-            makeElement('span', { style: { letterSpacing: '0.04em' } }, this.brandTitle)
-          ])
-        ]),
+        makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, leftNavChildren),
         this.activeChapterBreadcrumb,
         makeElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, rightControls)
       ]);
@@ -902,9 +938,7 @@ static ${blockId}() {
   }
 
   switchPage(pageId, updateUrl = true) {
-      if (this.currentPageId === pageId) {
-        return;
-      }
+      if (this.currentPageId === pageId) return;
 
       if (typeof CameraOrbitAnimator !== 'undefined' && typeof CameraOrbitAnimator.stop === 'function') {
         CameraOrbitAnimator.stop();
@@ -913,14 +947,16 @@ static ${blockId}() {
       this.currentPageId = pageId;
 
       if (updateUrl) {
+        const spaPrefix = globalThis._lunoSpaHostContext?.hashPrefix || '';
+        const targetHash = spaPrefix ? `#/${spaPrefix}${pageId}` : `#${pageId}`;
         try {
           if (window.location.protocol !== 'about:' && window.history && window.history.pushState) {
-            window.history.pushState(null, '', `#${pageId}`);
+            window.history.pushState(null, '', targetHash);
           } else {
-            window.location.hash = `#${pageId}`;
+            window.location.hash = targetHash;
           }
         } catch (e) {
-          try { window.location.hash = `#${pageId}`; } catch (err) {}
+          try { window.location.hash = targetHash; } catch (err) {}
         }
       }
 
@@ -1022,24 +1058,28 @@ static ${blockId}() {
         setTimeout(() => this.highlightTarget(targetId, targetXPath, retryCount + 1), 160);
       }
   }
-  _parseUrlRoute() {
-    let pageId = null;
-    let anchorId = null;
-    if (window.location.hash) {
-      const hashStr = window.location.hash.replace(/^#\/?/, '');
-      if (hashStr.includes('/')) {
-        const parts = hashStr.split('/');
-        pageId = parts[0];
-        anchorId = parts[1];
-      } else {
-        const matched = this.pages.find((p) => p.id === hashStr);
-        if (matched) pageId = matched.id;
-        else anchorId = hashStr;
-      }
-    }
-    return { pageId, anchorId };
-  }
 
+  _parseUrlRoute() {
+      let pageId = null;
+      let anchorId = null;
+      if (window.location.hash) {
+        let hashStr = window.location.hash.replace(/^#\/?/, '');
+        const spaPrefix = globalThis._lunoSpaHostContext?.hashPrefix || '';
+        if (spaPrefix && hashStr.startsWith(spaPrefix)) {
+          hashStr = hashStr.slice(spaPrefix.length);
+        }
+        if (hashStr.includes('/')) {
+          const parts = hashStr.split('/').filter(Boolean);
+          pageId = parts[0];
+          anchorId = parts[1];
+        } else if (hashStr) {
+          const matched = this.pages.find((p) => p.id === hashStr);
+          if (matched) pageId = matched.id;
+          else anchorId = hashStr;
+        }
+      }
+      return { pageId, anchorId };
+    }
   _handleUrlRouting() {
       const { pageId, anchorId } = this._parseUrlRoute();
       const targetPageId = pageId || ((!window.location.hash && !this.options.disableEmptyHashFallback) ? (this.pages[0]?.id || null) : null);
@@ -1213,8 +1253,11 @@ static ${blockId}() {
         prompt('Markdown text:', currentText);
       }
     }
+
   destroy() {
       if (this._unsubNotes) { try { this._unsubNotes(); } catch (e) {} this._unsubNotes = null; }
+      if (this._unsubComments) { try { this._unsubComments(); } catch (e) {} this._unsubComments = null; }
+      if (this._unsubPartial) { try { this._unsubPartial(); } catch (e) {} this._unsubPartial = null; }
       if (this._scrollHandler) window.removeEventListener('scroll', this._scrollHandler);
       if (this._safeAreaSync) window.removeEventListener('layout-safe-area-change', this._safeAreaSync);
       if (this._keyboardTourHandler) window.removeEventListener('keydown', this._keyboardTourHandler);
@@ -1413,177 +1456,8 @@ static ${blockId}() {
     }
 
   async _updateBlockNoteBadges() {
-        const ItemNotes = this.itemNotes;
-        if (!ItemNotes) return;
-
-        const dossierId = this.options.dossierId || this.brandTitle;
-        const all = await ItemNotes.getAllNotes(dossierId);
-        const activeAll = all.filter(n => n.status !== 'resolved');
-        const map = {};
-        const notesByBlock = {};
-
-        activeAll.forEach(n => {
-          const key = `${n.pageId}:${n.blockId}`;
-          map[key] = (map[key] || 0) + 1;
-          notesByBlock[key] = notesByBlock[key] || [];
-          notesByBlock[key].push(n);
-        });
-
-        if (this.directivesNavBtn) {
-          this.directivesNavBtn.textContent = activeAll.length > 0
-            ? `⚡ Directives (${activeAll.length})`
-            : '⚡ Directives';
-        }
-
-        const doc = this.getCurrentDoc();
-        const matchedNoteIds = new Set();
-
-        document.querySelectorAll('.dr-block-wrapper').forEach(wrapper => {
-          const blockId = wrapper.getAttribute('data-block-id');
-          if (!blockId) return;
-
-          const key = `${this.currentPageId}:${blockId}`;
-          const count = map[key] || 0;
-          const notesList = notesByBlock[key] || [];
-          notesList.forEach(n => matchedNoteIds.add(n.id));
-          const testNote = notesList.find(n => n.status === 'test_ready');
-
-          const gutterBtn = wrapper.querySelector('.dr-gutter-note-btn');
-          let existingBanner = wrapper.querySelector('.dr-attached-notes-banner');
-
-          if (count > 0) {
-            wrapper.classList.add('has-attached-notes');
-            if (gutterBtn) {
-              gutterBtn.textContent = testNote ? '🧪' : `📝${count}`;
-              gutterBtn.classList.add('has-notes');
-              if (testNote) gutterBtn.style.color = '#c084fc';
-            }
-
-            if (testNote) {
-              if (existingBanner) existingBanner.remove();
-
-              const testBanner = makeElement('div', {
-                className: 'dr-attached-notes-banner test-ready',
-                style: {
-                  background: 'rgba(192, 132, 252, 0.12)', border: '1.5px solid #c084fc',
-                  boxShadow: '0 0 16px rgba(192, 132, 252, 0.3)', borderRadius: '8px',
-                  padding: '8px 14px', marginTop: '10px', display: 'flex',
-                  justifyContent: 'space-between', alignItems: 'center', gap: '12px'
-                }
-              }, [
-                makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden', flex: 1 } }, [
-                  makeElement('span', { style: { fontSize: '15px', flexShrink: 0 } }, '🧪'),
-                  makeElement('strong', { style: { color: '#d2a8ff', fontSize: '11px', fontFamily: 'monospace', flexShrink: 0 } }, 'TEST DIRECTIVE:'),
-                  makeElement('span', { style: { color: '#f8fafc', fontSize: '11.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                    testNote.testInstructions || testNote.text
-                  )
-                ]),
-                makeElement('button', {
-                  className: 'dr-nav-btn primary',
-                  style: {
-                    padding: '5px 12px', fontSize: '11px', fontWeight: 'bold',
-                    background: '#238636', borderColor: '#2ea043', color: '#fff', flexShrink: 0
-                  },
-                  onclick: async (e) => {
-                    e.stopPropagation();
-                    if (typeof CadPlanItemNotes !== 'undefined' && CadPlanItemNotes.playHapticChime) {
-                      CadPlanItemNotes.playHapticChime('verify');
-                    }
-                    await ItemNotes.updateNote(testNote.id, {
-                      status: 'resolved',
-                      verifiedTimestamp: Date.now()
-                    });
-                    if (typeof OutboxQueue !== 'undefined' && OutboxQueue.addBundle) {
-                      OutboxQueue.addBundle(`Verified: ${blockId}`, `✓ Confirmed working on [${blockId}]: ${testNote.testInstructions || testNote.text}`);
-                    }
-                    this._updateBlockNoteBadges();
-                    this._populateSidePanelNotes();
-                  }
-                }, '✓ Verified — Got It!')
-              ]);
-
-              wrapper.appendChild(testBanner);
-            } else {
-              const latestNote = notesList[notesList.length - 1];
-              const previewText = latestNote.text.length > 70 ? latestNote.text.substring(0, 70) + '...' : latestNote.text;
-
-              const onBannerClick = (e) => {
-                e.stopPropagation();
-                ItemNotes.openBlockNotesDialog(this.currentPageId, blockId, doc, () => {
-                  this._updateBlockNoteBadges();
-                  this._populateSidePanelNotes();
-                }, this);
-              };
-
-              if (existingBanner) existingBanner.remove();
-              const banner = makeElement('div', {
-                className: 'dr-attached-notes-banner',
-                style: {
-                  background: 'rgba(0, 242, 254, 0.08)', border: '1px solid rgba(0, 242, 254, 0.25)',
-                  borderRadius: '6px', padding: '6px 12px', marginTop: '8px', cursor: 'pointer',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px'
-                },
-                onclick: onBannerClick
-              }, [
-                makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' } }, [
-                  makeElement('span', { style: { fontSize: '13px' } }, '📝'),
-                  makeElement('strong', { style: { color: '#00f2fe' } }, `${count} Directive${count === 1 ? '' : 's'}:`),
-                  makeElement('span', { style: { color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `"${previewText}"`)
-                ]),
-                makeElement('span', { style: { color: '#00f2fe', fontWeight: 'bold', fontSize: '11px' } }, 'Open Studio ➔')
-              ]);
-              wrapper.appendChild(banner);
-            }
-          } else {
-            wrapper.classList.remove('has-attached-notes');
-            if (gutterBtn) {
-              gutterBtn.textContent = '📝';
-              gutterBtn.classList.remove('has-notes');
-              gutterBtn.style.color = '';
-            }
-            if (existingBanner) existingBanner.remove();
-          }
-        });
-
-        // Highlight & badge any arbitrary XPath-targeted notes on this page
-        document.querySelectorAll('.dr-xpath-note-pill').forEach(el => el.remove());
-        document.querySelectorAll('.dr-xpath-annotated-el').forEach(el => {
-          el.classList.remove('dr-xpath-annotated-el');
-          el.style.outline = '';
-        });
-
-        activeAll.filter(n => n.pageId === this.currentPageId && !matchedNoteIds.has(n.id) && n.xpath).forEach(n => {
-          try {
-            const res = document.evaluate(n.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-            const targetEl = res.singleNodeValue;
-            if (targetEl instanceof Element) {
-              targetEl.classList.add('dr-xpath-annotated-el');
-              targetEl.style.outline = '2px dashed #00f2fe';
-              targetEl.style.outlineOffset = '3px';
-              const pill = makeElement('span', {
-                className: 'dr-xpath-note-pill',
-                'data-style-exclude': 'true',
-                style: {
-                  display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '6px',
-                  background: '#082f49', color: '#00f2fe', border: '1px solid #00f2fe',
-                  borderRadius: '10px', padding: '1px 7px', fontSize: '10px', fontFamily: 'monospace',
-                  fontWeight: 'bold', cursor: 'pointer', verticalAlign: 'middle'
-                },
-                onclick: (e) => {
-                  e.stopPropagation();
-                  ItemNotes.openBlockNotesDialog(this.currentPageId, n.blockId, doc, () => {
-                    this._updateBlockNoteBadges();
-                    this._populateSidePanelNotes();
-                  }, this, { targetElement: targetEl, locator: { key: n.blockId, xpath: n.xpath }, dossierId });
-                }
-              }, '📝 Note');
-              targetEl.appendChild(pill);
-            }
-          } catch (e) {}
-        });
-
-        this._renderNotesNavigatorDock(activeAll);
-      }
+      await this._syncInlineCommentsForPage();
+    }
   _renderNotesNavigatorDock(activeNotes) {
       let dock = document.getElementById('dr-notes-nav-dock');
 
@@ -1724,51 +1598,35 @@ static ${blockId}() {
         if (!container) return;
         const dossierId = options.dossierId || 'Dossier';
         const pageId = options.pageId || 'main';
-
-        const ItemNotes = options.itemNotesClass || globalThis.DocumentItemNotes || globalThis.CadPlanItemNotes;
         const DocEditor = options.editorClass || globalThis.DocumentEditor || globalThis.CadPlanDocumentEditor;
 
-        const blockEls = container.querySelectorAll('[data-block-id]');
-
-        const refreshDecorations = async () => {
-          let allNotes = [];
-          if (ItemNotes && typeof ItemNotes.getAllNotes === 'function') {
-            allNotes = await ItemNotes.getAllNotes(dossierId);
+        const setup = async () => {
+          if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.ensureCommentsLoaded === 'function') {
+            try { await LunoLoader.ensureCommentsLoaded(); } catch (e) {}
           }
 
-          const noteCounts = {};
-          const notesByBlock = {};
-          const activeNotes = allNotes.filter(n => n.status !== 'resolved');
-
-          activeNotes.forEach(n => {
-            noteCounts[n.blockKey] = (noteCounts[n.blockKey] || 0) + 1;
-            notesByBlock[n.blockKey] = notesByBlock[n.blockKey] || [];
-            notesByBlock[n.blockKey].push(n);
-          });
-
-          const matchedNoteIds = new Set();
+          const blockEls = container.querySelectorAll('[data-block-id]');
+          const showInline = DocumentReader.areInlineCommentsVisible();
+          const threads = (typeof MockServerAPI !== 'undefined')
+            ? await MockServerAPI.getSharedInstance().getAllThreadsSummary(dossierId)
+            : [];
+          const activeThreads = threads.filter(t => t.status !== 'resolved' && t.pageId === pageId);
+          const byBlock = new Map();
+          activeThreads.forEach(t => byBlock.set(t.blockId, t));
 
           blockEls.forEach(blockEl => {
             const blockId = blockEl.getAttribute('data-block-id');
             if (!blockId) return;
-            const key = `${pageId}:${blockId}`;
-            const count = noteCounts[key] || 0;
-            const notesList = notesByBlock[key] || [];
-            notesList.forEach(n => matchedNoteIds.add(n.id));
 
             if (DocEditor && typeof DocEditor.getOverride === 'function') {
               const override = DocEditor.getOverride(pageId, blockId, dossierId);
               if (override) {
                 const textEl = blockEl.querySelector('[data-editable-text], p, .text-sm, .card-text');
-                if (textEl) {
-                  if (!textEl.hasAttribute('data-original-text')) {
-                    textEl.setAttribute('data-original-text', textEl.textContent);
-                  }
-                  textEl.textContent = override.text;
-                }
+                if (textEl) textEl.textContent = override.text;
               }
             }
 
+            const t = byBlock.get(blockId);
             let gutter = Array.from(blockEl.children).find(c => c.classList?.contains('dr-universal-gutter'));
             if (!gutter) {
               gutter = makeElement('div', {
@@ -1781,21 +1639,18 @@ static ${blockId}() {
                 }
               });
 
-              const noteBtn = makeElement('button', {
-                className: 'dr-nav-btn',
-                style: { padding: '2px 8px', fontSize: '10px', color: '#0284c7', borderColor: 'rgba(2, 132, 199, 0.45)', background: 'rgba(2, 132, 199, 0.08)' },
-                title: 'Attach or dictate directive for this block',
+              const cmtBtn = makeElement('button', {
+                className: 'dr-nav-btn dr-gutter-cmt-btn',
+                style: { padding: '2px 8px', fontSize: '10px', color: '#00f2fe', borderColor: 'rgba(0, 242, 254, 0.45)', background: 'rgba(0, 242, 254, 0.08)' },
+                title: 'Expand inline Comments right below this block',
                 onclick: (e) => {
                   e.stopPropagation();
-                  if (ItemNotes && typeof ItemNotes.openBlockNotesDialog === 'function') {
-                    const excerpt = blockEl.textContent.trim().substring(0, 180);
-                    const loc = ItemNotes.generateElementLocator ? ItemNotes.generateElementLocator(blockEl) : null;
-                    ItemNotes.openBlockNotesDialog(pageId, blockId, { [blockId]: () => excerpt, name: dossierId }, () => {
-                      refreshDecorations();
-                    }, { options: { dossierId } }, { targetElement: blockEl, locator: loc, dossierId });
-                  }
+                  const preview = (blockEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+                  DocumentReader.toggleInlineCommentSlot(blockEl, {
+                    dossierId, pageId, blockId, blockPreview: preview, forceOpen: true, startComposing: true
+                  });
                 }
-              }, count > 0 ? `📝 ${count}` : '📝 Note');
+              }, t ? `💬 ${t.commentCount}` : '💬 Comment');
 
               const editBtn = makeElement('button', {
                 className: 'dr-nav-btn',
@@ -1806,121 +1661,44 @@ static ${blockId}() {
                   if (DocEditor && typeof DocEditor.openBlockEditor === 'function') {
                     const targetTxt = blockEl.querySelector('[data-editable-text], p, .text-sm, .card-text');
                     const excerpt = (targetTxt ? targetTxt.textContent : blockEl.textContent).trim();
-                    DocEditor.openBlockEditor(pageId, blockId, { [blockId]: () => excerpt, name: dossierId }, () => {
-                      refreshDecorations();
-                    }, { options: { dossierId } });
+                    DocEditor.openBlockEditor(pageId, blockId, { [blockId]: () => excerpt, name: dossierId }, () => setup(), { options: { dossierId } });
                   }
                 }
               }, '✎ Edit');
 
-              const linkBtn = makeElement('button', {
+              const hubBtn = makeElement('button', {
                 className: 'dr-nav-btn',
-                style: { padding: '2px 6px', fontSize: '10px', color: '#64748b', borderColor: 'rgba(100, 116, 139, 0.35)' },
-                title: 'Copy direct anchor link',
+                style: { padding: '2px 8px', fontSize: '10px', color: '#d2a8ff', borderColor: 'rgba(192, 132, 252, 0.4)' },
+                title: 'Open Central Comments Hub',
                 onclick: (e) => {
                   e.stopPropagation();
-                  const url = `${window.location.origin}${window.location.pathname}#/${pageId}/${blockId}`;
-                  navigator.clipboard.writeText(url).then(() => {
-                    linkBtn.textContent = '✓';
-                    setTimeout(() => { linkBtn.textContent = '🔗'; }, 1800);
-                  });
+                  DocumentReader.openCommentsHub({ dossierId });
                 }
-              }, '🔗');
+              }, '🗂️ Hub');
 
-              gutter.append(noteBtn, editBtn, linkBtn);
+              gutter.append(cmtBtn, editBtn, hubBtn);
               blockEl.appendChild(gutter);
             } else {
-              const noteBtn = gutter.querySelector('button');
-              if (noteBtn) {
-                noteBtn.textContent = count > 0 ? `📝 ${count}` : '📝 Note';
-              }
+              const btn = gutter.querySelector('.dr-gutter-cmt-btn');
+              if (btn) btn.textContent = t ? `💬 ${t.commentCount}` : '💬 Comment';
             }
 
-            let banner = Array.from(blockEl.children).find(c => c.classList?.contains('dr-attached-notes-banner'));
-            if (count > 0) {
-              blockEl.style.borderLeft = '3.5px solid #00f2fe';
-              blockEl.style.paddingLeft = '14px';
-
-              const latest = notesList[notesList.length - 1];
-              const preview = latest.text.length > 60 ? latest.text.substring(0, 60) + '...' : latest.text;
-
-              if (!banner) {
-                banner = makeElement('div', {
-                  className: 'dr-attached-notes-banner',
-                  'data-style-exclude': 'true',
-                  style: {
-                    background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(0, 242, 254, 0.45)',
-                    borderRadius: '6px', padding: '6px 12px', marginTop: '8px', color: '#e2e8f0',
-                    fontSize: '11px', fontFamily: 'system-ui, sans-serif', cursor: 'pointer',
-                    display: 'flex', justifyContent: 'space-between', alignItems: 'center'
-                  },
-                  onclick: (e) => {
-                    e.stopPropagation();
-                    if (ItemNotes && typeof ItemNotes.openBlockNotesDialog === 'function') {
-                      const excerpt = blockEl.textContent.trim().substring(0, 180);
-                      const loc = ItemNotes.generateElementLocator ? ItemNotes.generateElementLocator(blockEl) : null;
-                      ItemNotes.openBlockNotesDialog(pageId, blockId, { [blockId]: () => excerpt, name: dossierId }, () => {
-                        refreshDecorations();
-                      }, { options: { dossierId } }, { targetElement: blockEl, locator: loc, dossierId });
-                    }
-                  }
-                }, [
-                  makeElement('span', {}, `📝 ${count} Directive${count === 1 ? '' : 's'}: "${preview}"`),
-                  makeElement('span', { style: { fontWeight: 'bold', color: '#00f2fe' } }, 'View & Copy ➔')
-                ]);
-                blockEl.insertBefore(banner, gutter);
-              } else {
-                banner.firstChild.textContent = `📝 ${count} Directive${count === 1 ? '' : 's'}: "${preview}"`;
-              }
-            } else {
-              blockEl.style.borderLeft = '';
-              blockEl.style.paddingLeft = '';
-              if (banner) banner.remove();
+            const existingSlot = blockEl.querySelector(':scope > .dr-inline-comments-slot');
+            if (t && showInline && !existingSlot) {
+              DocumentReader.mountInlineCommentSlot(blockEl, {
+                dossierId, pageId, blockId, threadId: t.threadId, blockPreview: t.blockPreview, status: t.status
+              });
+            } else if ((!t || !showInline) && existingSlot) {
+              existingSlot.remove();
             }
           });
 
-          // Also highlight & attach clickable note pills to arbitrary XPath-targeted elements (from Aardvark)
-          container.querySelectorAll('.dr-xpath-note-pill').forEach(el => el.remove());
-          container.querySelectorAll('.dr-xpath-annotated-el').forEach(el => {
-            el.classList.remove('dr-xpath-annotated-el');
-            el.style.outline = '';
-          });
-
-          activeNotes.filter(n => n.pageId === pageId && !matchedNoteIds.has(n.id) && n.xpath).forEach(n => {
-            try {
-              const res = document.evaluate(n.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-              const targetEl = res.singleNodeValue;
-              if (targetEl instanceof Element && !targetEl.closest('.dr-universal-gutter, .dr-attached-notes-banner')) {
-                targetEl.classList.add('dr-xpath-annotated-el');
-                targetEl.style.outline = '2px dashed #00f2fe';
-                targetEl.style.outlineOffset = '3px';
-                const pill = makeElement('span', {
-                  className: 'dr-xpath-note-pill',
-                  'data-style-exclude': 'true',
-                  style: {
-                    display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '6px',
-                    background: '#082f49', color: '#00f2fe', border: '1px solid #00f2fe',
-                    borderRadius: '10px', padding: '1px 7px', fontSize: '10px', fontFamily: 'monospace',
-                    fontWeight: 'bold', cursor: 'pointer', verticalAlign: 'middle'
-                  },
-                  onclick: (e) => {
-                    e.stopPropagation();
-                    if (ItemNotes && typeof ItemNotes.openBlockNotesDialog === 'function') {
-                      ItemNotes.openBlockNotesDialog(pageId, n.blockId, { [n.blockId]: () => targetEl.textContent.trim().slice(0, 180), name: dossierId }, () => {
-                        refreshDecorations();
-                      }, { options: { dossierId } }, { targetElement: targetEl, locator: { key: n.blockId, xpath: n.xpath }, dossierId });
-                    }
-                  }
-                }, '📝 Note');
-                targetEl.appendChild(pill);
-              }
-            } catch (e) {}
-          });
-
-          DocumentReader._renderNotesNavigatorDockStatic(activeNotes, dossierId, pageId);
+          if (typeof UniversalCommentsOverlay !== 'undefined') {
+            UniversalCommentsOverlay.attach(container, { dossierId, pageId });
+          }
         };
 
-        refreshDecorations();
+        setup();
       }
   static _renderNotesNavigatorDockStatic(activeNotes, dossierId, currentPageId) {
       let dock = document.getElementById('dr-notes-nav-dock');
@@ -2675,48 +2453,49 @@ static ${blockId}() {
   }
 
   _createThumbCard(fileName, title = '', caption = '') {
-    const fullPath = fileName.startsWith('http') ? fileName : `images/${fileName}`;
-    const thumbPath = fileName.startsWith('http') ? fileName : `images/thumbs/${fileName}`;
+      const spaProj = globalThis._lunoSpaHostContext?.activeProject || null;
+      const prefix = (spaProj && !fileName.startsWith('http') && !fileName.startsWith('../')) ? `../${spaProj}/` : '';
+      const fullPath = fileName.startsWith('http') ? fileName : `${prefix}images/${fileName}`;
+      const thumbPath = fileName.startsWith('http') ? fileName : `${prefix}images/thumbs/${fileName}`;
 
-    const card = makeElement('div', {
-      className: 'dr-thumb-card',
-      style: {
-        borderRadius: '8px',
-        overflow: 'hidden',
-        border: '1px solid var(--dr-border)',
-        background: 'var(--dr-card-bg)',
-        cursor: 'zoom-in',
-        transition: 'transform 0.18s ease, box-shadow 0.18s ease',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+      const card = makeElement('div', {
+        className: 'dr-thumb-card',
+        style: {
+          borderRadius: '8px',
+          overflow: 'hidden',
+          border: '1px solid var(--dr-border)',
+          background: 'var(--dr-card-bg)',
+          cursor: 'zoom-in',
+          transition: 'transform 0.18s ease, box-shadow 0.18s ease',
+          boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+        }
+      });
+
+      const img = makeElement('img', {
+        src: thumbPath,
+        alt: title || fileName,
+        loading: 'lazy',
+        style: { width: '100%', height: 'auto', display: 'block', objectFit: 'cover', aspectRatio: '16/10' }
+      });
+
+      img.onerror = () => { img.src = fullPath; };
+
+      card.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.showLightbox(fullPath, title || caption);
+      });
+
+      card.appendChild(img);
+
+      if (title || caption) {
+        const metaBox = makeElement('div', { style: { padding: '8px 12px', fontSize: '0.78rem', color: 'var(--dr-text-subtle)' } });
+        if (title) metaBox.appendChild(makeElement('div', { style: { fontWeight: '700', color: 'var(--dr-text)' } }, title));
+        if (caption) metaBox.appendChild(makeElement('div', { style: { fontStyle: 'italic', marginTop: '2px' } }, caption));
+        card.appendChild(metaBox);
       }
-    });
 
-    const img = makeElement('img', {
-      src: thumbPath,
-      alt: title || fileName,
-      loading: 'lazy',
-      style: { width: '100%', height: 'auto', display: 'block', objectFit: 'cover', aspectRatio: '16/10' }
-    });
-
-    img.onerror = () => { img.src = fullPath; };
-
-    card.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.showLightbox(fullPath, title || caption);
-    });
-
-    card.appendChild(img);
-
-    if (title || caption) {
-      const metaBox = makeElement('div', { style: { padding: '8px 12px', fontSize: '0.78rem', color: 'var(--dr-text-subtle)' } });
-      if (title) metaBox.appendChild(makeElement('div', { style: { fontWeight: '700', color: 'var(--dr-text)' } }, title));
-      if (caption) metaBox.appendChild(makeElement('div', { style: { fontStyle: 'italic', marginTop: '2px' } }, caption));
-      card.appendChild(metaBox);
+      return card;
     }
-
-    return card;
-  }
-
   showLightbox(imagePath, captionText = '') {
     const existing = document.querySelector('.dr-lightbox-popout');
     if (existing) existing.remove();
@@ -3277,47 +3056,58 @@ static ${blockId}() {
       }
 
   _buildBlockHoverPill(blockId, wrapper, doc, includeEdit = true, overrideText = null) {
-    const ItemNotes = this.itemNotes;
-    const DocEditor = this.documentEditor;
-    const pill = makeElement('div', { className: 'dr-hover-action-pill' });
+      const DocEditor = this.documentEditor;
+      const dossierId = this.options.dossierId || this.brandTitle;
+      const pill = makeElement('div', { className: 'dr-hover-action-pill' });
 
-    if (overrideText) {
-      pill.appendChild(makeElement('span', { style: { fontSize: '9px', color: '#f59e0b', fontWeight: 'bold', marginRight: '4px' } }, 'Edited'));
-    }
-
-    pill.appendChild(makeElement('button', {
-      className: 'dr-pill-btn dr-gutter-note-btn', id: `btn-note-${blockId}`,
-      title: 'Attach Author Note / Living Directive',
-      onclick: (e) => {
-        e.stopPropagation();
-        if (ItemNotes) ItemNotes.openBlockNotesDialog(this.currentPageId, blockId, doc, () => { this._updateBlockNoteBadges(); this._populateSidePanelNotes(); }, this, { defaultTab: 'note', targetElement: wrapper });
+      if (overrideText) {
+        pill.appendChild(makeElement('span', { style: { fontSize: '9px', color: '#f59e0b', fontWeight: 'bold', marginRight: '4px' } }, 'Edited'));
       }
-    }, '📝 Note'));
 
-    pill.appendChild(makeElement('button', {
-      className: 'dr-pill-btn', title: 'Open In-Situ Discussion Thread',
-      onclick: (e) => {
-        e.stopPropagation();
-        if (ItemNotes) ItemNotes.openBlockNotesDialog(this.currentPageId, blockId, doc, () => { this._updateBlockNoteBadges(); this._populateSidePanelNotes(); }, this, { defaultTab: 'thread', targetElement: wrapper });
-        else this.openElementDiscussion(this.currentPageId, blockId, wrapper);
-      }
-    }, '💬 Discuss'));
-
-    if (includeEdit) {
       pill.appendChild(makeElement('button', {
-        className: 'dr-pill-btn', title: 'Edit In-Situ [Double-Click]',
-        onclick: (e) => { e.stopPropagation(); if (DocEditor) DocEditor.openBlockEditor(this.currentPageId, blockId, doc, () => this.renderCurrentDocument(), this); }
-      }, '✎ Edit'));
+        className: 'dr-pill-btn dr-gutter-note-btn', id: `btn-note-${blockId}`,
+        title: 'Expand inline Comments below this block',
+        onclick: (e) => {
+          e.stopPropagation();
+          const preview = (wrapper.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+          DocumentReader.toggleInlineCommentSlot(wrapper, {
+            dossierId,
+            pageId: this.currentPageId,
+            blockId,
+            blockPreview: preview,
+            forceOpen: true,
+            startComposing: true
+          });
+        }
+      }, '💬 Comment'));
+
+      if (typeof PartialDocumentEngine !== 'undefined') {
+        const isPicked = PartialDocumentEngine.isBlockExplicitlySelected(dossierId, this.currentPageId, blockId);
+        pill.appendChild(makeElement('button', {
+          className: `dr-pill-btn dr-partial-block-btn ${isPicked ? 'has-notes' : ''}`,
+          'data-partial-block': blockId,
+          title: 'Add or remove this specific block in your Global Partial Composition',
+          onclick: (e) => {
+            e.stopPropagation();
+            PartialDocumentEngine.toggleBlock(dossierId, this.currentPageId, blockId);
+          }
+        }, isPicked ? '🧩 In Partial ✓' : '🧩 +Partial'));
+      }
+
+      if (includeEdit) {
+        pill.appendChild(makeElement('button', {
+          className: 'dr-pill-btn', title: 'Edit In-Situ [Double-Click]',
+          onclick: (e) => { e.stopPropagation(); if (DocEditor) DocEditor.openBlockEditor(this.currentPageId, blockId, doc, () => this.renderCurrentDocument(), this); }
+        }, '✎ Edit'));
+      }
+
+      pill.appendChild(makeElement('button', {
+        className: 'dr-pill-btn', title: 'Copy direct anchor link',
+        onclick: (e) => { e.stopPropagation(); this.copyAnchorLink(this.currentPageId, blockId, e.currentTarget); }
+      }, '🔗'));
+
+      return pill;
     }
-
-    pill.appendChild(makeElement('button', {
-      className: 'dr-pill-btn', title: 'Copy direct anchor link',
-      onclick: (e) => { e.stopPropagation(); this.copyAnchorLink(this.currentPageId, blockId, e.currentTarget); }
-    }, '🔗'));
-
-    return pill;
-  }
-
   _getSummariesClass() {
     if (this.options.summariesClass) return this.options.summariesClass;
     const dId = this.options.dossierId || '';
@@ -3459,6 +3249,566 @@ static ${blockId}() {
     }
     return md;
   }
+
+  static areInlineCommentsVisible() {
+      try { return localStorage.getItem('dr_inline_comments_visible') !== 'false'; }
+      catch (e) { return true; }
+    }
+
+  static setInlineCommentsVisible(val) {
+      try { localStorage.setItem('dr_inline_comments_visible', val ? 'true' : 'false'); } catch (e) {}
+    }
+
+  static getThreadId(dossierId, pageId, blockId) {
+      return `doc_${dossierId}_${pageId}_${blockId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
+
+  static async toggleInlineCommentSlot(targetEl, options = {}) {
+      if (!targetEl) return null;
+      if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.ensureCommentsLoaded === 'function') {
+        await LunoLoader.ensureCommentsLoaded();
+      }
+
+      const dossierId = options.dossierId || 'Document';
+      const pageId = options.pageId || 'overview';
+      const blockId = options.blockId || 'block';
+      const threadId = options.threadId || DocumentReader.getThreadId(dossierId, pageId, blockId);
+
+      const existing = targetEl.querySelector(`:scope > .dr-inline-comments-slot[data-thread-id="${threadId}"]`) ||
+                       (targetEl.nextElementSibling?.classList?.contains('dr-inline-comments-slot') && targetEl.nextElementSibling.getAttribute('data-thread-id') === threadId ? targetEl.nextElementSibling : null);
+
+      if (existing && !options.forceOpen) {
+        existing.remove();
+        return null;
+      }
+
+      if (existing) {
+        const ta = existing.querySelector('.comment-input');
+        if (ta) ta.focus();
+        else {
+          const postBtn = existing.querySelector('.post-comment-button');
+          if (postBtn && options.startComposing) postBtn.click();
+        }
+        existing.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return existing;
+      }
+
+      return await DocumentReader.mountInlineCommentSlot(targetEl, {
+        ...options,
+        dossierId,
+        pageId,
+        blockId,
+        threadId
+      });
+    }
+
+  static async mountInlineCommentSlot(targetEl, options = {}) {
+        if (!targetEl) return null;
+        if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.ensureCommentsLoaded === 'function') {
+          await LunoLoader.ensureCommentsLoaded();
+        }
+
+        const dossierId = options.dossierId || 'Document';
+        const pageId = options.pageId || 'overview';
+        const blockId = options.blockId || 'block';
+        const threadId = options.threadId || DocumentReader.getThreadId(dossierId, pageId, blockId);
+        const isResolved = options.status === 'resolved';
+
+        const slot = makeElement('div', {
+          className: 'dr-inline-comments-slot',
+          'data-thread-id': threadId,
+          'data-style-exclude': 'true',
+          'data-uco-ignore': 'true',
+          style: {
+            marginTop: '10px',
+            marginBottom: '8px',
+            borderRadius: '10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            width: '100%',
+            gridColumn: '1 / -1',
+            flexBasis: '100%'
+          },
+          onclick: (e) => e.stopPropagation()
+        });
+
+        const statusBtn = makeElement('button', {
+          className: 'dr-nav-btn',
+          style: {
+            padding: '2px 8px',
+            fontSize: '10px',
+            color: isResolved ? '#f59e0b' : '#10b981',
+            borderColor: isResolved ? 'rgba(245, 158, 11, 0.45)' : 'rgba(16, 185, 129, 0.45)'
+          },
+          onclick: async () => {
+            if (typeof MockServerAPI !== 'undefined') {
+              const next = isResolved ? 'active' : 'resolved';
+              await MockServerAPI.getSharedInstance().setThreadStatus(threadId, next);
+              if (next === 'resolved') slot.remove();
+            }
+          }
+        }, isResolved ? '↺ Reopen' : '✓ Resolve');
+
+        const headerStrip = makeElement('div', {
+          style: {
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '4px 10px',
+            background: 'rgba(15, 23, 42, 0.9)',
+            border: '1px solid rgba(0, 242, 254, 0.28)',
+            borderRadius: '8px',
+            fontFamily: 'var(--dr-font-mono, monospace)',
+            fontSize: '10.5px',
+            color: '#00f2fe',
+            flexWrap: 'wrap',
+            gap: '6px'
+          }
+        }, [
+          makeElement('span', { style: { fontWeight: '700' } }, `💬 Comments • ${blockId}`),
+          makeElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, [
+            makeElement('button', {
+              className: 'dr-nav-btn',
+              style: { padding: '2px 8px', fontSize: '10px', color: '#d2a8ff', borderColor: 'rgba(192, 132, 252, 0.4)' },
+              onclick: () => DocumentReader.openCommentsHub({ dossierId, focusThreadId: threadId })
+            }, '🗂️ Hub'),
+            statusBtn,
+            makeElement('button', {
+              className: 'dr-nav-btn',
+              style: { padding: '2px 7px', fontSize: '10px', color: '#94a3b8' },
+              title: 'Collapse inline comments box',
+              onclick: () => slot.remove()
+            }, '✕')
+          ])
+        ]);
+
+        const mountBody = makeElement('div', { style: { width: '100%' } });
+        slot.append(headerStrip, mountBody);
+
+        const tag = targetEl.tagName;
+        const isContainerLike = targetEl.classList?.contains('dr-block-wrapper') ||
+          targetEl.hasAttribute('data-block-id') ||
+          tag === 'LI' || tag === 'FIGURE' || tag === 'ASIDE' ||
+          targetEl.classList?.contains('pt-card') ||
+          targetEl.classList?.contains('pt-highlight-card') ||
+          targetEl.classList?.contains('dr-thumb-card');
+
+        if (isContainerLike) {
+          targetEl.appendChild(slot);
+        } else if (targetEl.parentElement) {
+          const pStyle = window.getComputedStyle(targetEl.parentElement);
+          if (pStyle.display === 'flex' && !pStyle.flexDirection.startsWith('column') && targetEl.parentElement.parentElement) {
+            targetEl.parentElement.parentElement.insertBefore(slot, targetEl.parentElement.nextSibling);
+          } else {
+            targetEl.parentElement.insertBefore(slot, targetEl.nextSibling);
+          }
+        }
+
+        if (typeof Comments !== 'undefined') {
+          const cApp = new Comments();
+          await cApp.init(mountBody, {
+            threadId,
+            inlineMode: true,
+            showTitle: false,
+            startComposing: Boolean(options.startComposing),
+            threadMeta: {
+              dossierId,
+              pageId,
+              blockId,
+              enclosingBlockId: options.enclosingBlockId || null,
+              blockPreview: options.blockPreview || '',
+              xpath: options.xpath || null,
+              tagName: options.tagName || null
+            }
+          });
+          slot._commentsInstance = cApp;
+        }
+
+        return slot;
+      }
+
+  async _syncInlineCommentsForPage() {
+        const dossierId = this.options.dossierId || this.brandTitle;
+        const showInline = DocumentReader.areInlineCommentsVisible();
+
+        if (typeof MockServerAPI === 'undefined') return;
+        const allThreads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(dossierId);
+        const activeAll = allThreads.filter(t => t.status !== 'resolved');
+
+        if (this.directivesNavBtn) {
+          const totalMsgs = activeAll.reduce((acc, t) => acc + t.commentCount, 0);
+          this.directivesNavBtn.textContent = totalMsgs > 0 ? `💬 Comments Hub (${totalMsgs})` : '💬 Comments Hub';
+        }
+
+        const pageThreads = activeAll.filter(t => t.pageId === this.currentPageId);
+        const byBlock = new Map();
+        pageThreads.forEach(t => {
+          byBlock.set(t.blockId, t);
+        });
+
+        document.querySelectorAll('.dr-block-wrapper').forEach(wrapper => {
+          const blockId = wrapper.getAttribute('data-block-id');
+          if (!blockId) return;
+          const t = byBlock.get(blockId);
+          const pillBtn = wrapper.querySelector('.dr-gutter-note-btn');
+          const existingSlot = wrapper.querySelector(':scope > .dr-inline-comments-slot');
+
+          if (t) {
+            wrapper.classList.add('has-attached-notes');
+            if (pillBtn) {
+              pillBtn.textContent = `💬 ${t.commentCount}`;
+              pillBtn.classList.add('has-notes');
+            }
+            if (showInline && !existingSlot) {
+              DocumentReader.mountInlineCommentSlot(wrapper, {
+                dossierId,
+                pageId: this.currentPageId,
+                blockId,
+                threadId: t.threadId,
+                blockPreview: t.blockPreview,
+                status: t.status
+              });
+            } else if (!showInline && existingSlot) {
+              existingSlot.remove();
+            }
+          } else {
+            wrapper.classList.remove('has-attached-notes');
+            if (pillBtn) {
+              pillBtn.textContent = '💬 Comment';
+              pillBtn.classList.remove('has-notes');
+            }
+          }
+        });
+
+        if (!showInline) {
+          if (this.articleContainer) {
+            this.articleContainer.querySelectorAll('.dr-inline-comments-slot').forEach(el => el.remove());
+          }
+        } else if (typeof UniversalCommentsOverlay !== 'undefined' && this.articleContainer) {
+          await UniversalCommentsOverlay.syncForContainer(this.articleContainer, {
+            dossierId,
+            pageId: this.currentPageId
+          });
+        }
+      }
+  async _syncCommentsUiState() {
+      const dossierId = this.options.dossierId || this.brandTitle;
+      if (typeof MockServerAPI === 'undefined') return;
+      const allThreads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(dossierId);
+      const activeAll = allThreads.filter(t => t.status !== 'resolved');
+      if (this.directivesNavBtn) {
+        const totalMsgs = activeAll.reduce((acc, t) => acc + t.commentCount, 0);
+        this.directivesNavBtn.textContent = totalMsgs > 0 ? `💬 Comments Hub (${totalMsgs})` : '💬 Comments Hub';
+      }
+    }
+
+  static async openCommentsHub(options = {}) {
+        if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.ensureCommentsLoaded === 'function') {
+          await LunoLoader.ensureCommentsLoaded();
+        }
+
+        const defaultDossier = options.dossierId || globalThis._activeDocumentReader?.options?.dossierId || null;
+        const state = {
+          scope: defaultDossier ? 'current' : 'all',
+          statusFilter: 'active',
+          query: '',
+          promptMode: 'standard',
+          selectedIds: new Set()
+        };
+
+        const wrap = makeElement('div', {
+          style: {
+            display: 'flex', flexDirection: 'column', gap: '12px', height: '100%',
+            color: '#f8fafc', fontFamily: 'var(--dr-font-sans, system-ui, sans-serif)'
+          }
+        });
+
+        const listCol = makeElement('div', {
+          style: {
+            flex: '1 1 320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px',
+            paddingRight: '4px', maxHeight: '380px'
+          }
+        });
+
+        const previewArea = makeElement('textarea', {
+          spellcheck: 'false',
+          style: {
+            flex: '1', minHeight: '220px', width: '100%', background: '#050811', color: '#e2e8f0',
+            border: '1px solid #1e293b', borderRadius: '8px', padding: '10px 12px',
+            fontFamily: 'ui-monospace, monospace', fontSize: '11.5px', lineHeight: '1.5',
+            resize: 'vertical', outline: 'none', boxSizing: 'border-box'
+          }
+        });
+
+        let allThreads = [];
+        const buildCombinedPrompt = () => {
+          const picked = allThreads.filter(t => state.selectedIds.has(t.threadId));
+          if (picked.length === 0) {
+            previewArea.value = '// Check one or more comment threads on the left to combine them into a prompt.';
+            return;
+          }
+
+          if (state.promptMode === 'standard') {
+            const lines = [
+              '# Combined Document Comments & Questions',
+              `Generated: ${new Date().toISOString()}`,
+              '',
+              'Below are selected comments and their exact document excerpts for review and discussion:',
+              ''
+            ];
+            picked.forEach((t, idx) => {
+              lines.push(`## ${idx + 1}. [${t.dossierId}] ${t.pageId} → ${t.blockId}`);
+              if (t.blockPreview) lines.push(`> **Document Context:** ${t.blockPreview.replace(/\n+/g, ' ').trim()}`);
+              lines.push('');
+              t.comments.forEach(c => {
+                const indent = '  '.repeat(c.depth || 0);
+                lines.push(`${indent}- **${c.authorName}:** ${c.text}`);
+              });
+              lines.push('');
+            });
+            previewArea.value = lines.join('\n').trim();
+          } else {
+            const lines = [
+              '# 🎯 LUNO LIVING COMMENTS DIRECTIVE BUNDLE',
+              `Selected Threads: ${picked.length}`,
+              'Apply the selected comments directly to the matching files/methods:',
+              ''
+            ];
+            picked.forEach((t, idx) => {
+              lines.push(`## ${idx + 1}. [${t.dossierId}] Page: \`${t.pageId}\` • Target: \`${t.blockId}\``);
+              if (t.xpath) lines.push(`- **XPath:** \`${t.xpath}\``);
+              if (t.blockPreview) lines.push(`> ${t.blockPreview.replace(/\n+/g, ' ').trim()}`);
+              t.comments.forEach(c => {
+                lines.push(`- **Comment (${c.authorName}):** ${c.text}`);
+              });
+              lines.push('');
+            });
+            previewArea.value = lines.join('\n').trim();
+          }
+        };
+
+        const loadAndRender = async () => {
+          if (typeof MockServerAPI === 'undefined') return;
+          const filter = state.scope === 'current' && defaultDossier ? defaultDossier : null;
+          allThreads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(filter);
+
+          const visible = allThreads.filter(t => {
+            if (state.statusFilter !== 'all' && t.status !== state.statusFilter) return false;
+            if (!state.query) return true;
+            const hay = `${t.dossierId} ${t.pageId} ${t.blockId} ${t.blockPreview} ${t.comments.map(c => c.text).join(' ')}`.toLowerCase();
+            return hay.includes(state.query);
+          });
+
+          if (state.selectedIds.size === 0 && visible.length > 0) {
+            visible.forEach(t => { if (t.status !== 'resolved') state.selectedIds.add(t.threadId); });
+          }
+
+          listCol.innerHTML = '';
+          if (visible.length === 0) {
+            listCol.appendChild(makeElement('div', {
+              style: { padding: '24px', textAlign: 'center', color: '#64748b', fontStyle: 'italic', fontSize: '12px' }
+            }, 'No matching comments found. Hover any heading, image, or paragraph and click "💬" to start a thread.'));
+            buildCombinedPrompt();
+            return;
+          }
+
+          visible.forEach(t => {
+            const isChecked = state.selectedIds.has(t.threadId);
+            const isRes = t.status === 'resolved';
+            const chk = makeElement('input', {
+              type: 'checkbox',
+              checked: isChecked,
+              style: { accentColor: '#00f2fe', cursor: 'pointer', marginTop: '3px' },
+              onchange: () => {
+                if (chk.checked) state.selectedIds.add(t.threadId);
+                else state.selectedIds.delete(t.threadId);
+                buildCombinedPrompt();
+              }
+            });
+
+            const firstTxt = t.comments[0]?.text || '';
+            const card = makeElement('div', {
+              style: {
+                background: isChecked ? 'rgba(0, 242, 254, 0.06)' : 'rgba(255,255,255,0.02)',
+                border: `1px solid ${isChecked ? 'rgba(0, 242, 254, 0.45)' : '#1e293b'}`,
+                borderLeft: `4px solid ${isRes ? '#64748b' : '#00f2fe'}`,
+                borderRadius: '8px', padding: '10px 12px', display: 'flex', gap: '10px', alignItems: 'flex-start'
+              }
+            }, [
+              chk,
+              makeElement('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } }, [
+                makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } }, [
+                  makeElement('strong', { style: { fontSize: '11px', color: '#00f2fe', fontFamily: 'monospace' } }, `[${t.dossierId}] ${t.pageId} / ${t.blockId}`),
+                  makeElement('span', { style: { fontSize: '10px', color: isRes ? '#10b981' : '#94a3b8' } }, `${t.commentCount} msg • ${isRes ? 'Resolved' : 'Active'}`)
+                ]),
+                t.blockPreview ? makeElement('div', { style: { fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, `"${t.blockPreview}"`) : null,
+                makeElement('div', { style: { fontSize: '12px', color: '#e2e8f0', lineHeight: '1.45' } }, firstTxt),
+                makeElement('div', { style: { display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' } }, [
+                  makeElement('button', {
+                    className: 'dr-nav-btn',
+                    style: { padding: '2px 8px', fontSize: '10px', color: '#38bdf8' },
+                    onclick: async () => {
+                      const activeReader = options.reader || globalThis._activeDocumentReader;
+                      const portalInst = globalThis._portalInstance || null;
+                      if (activeReader && (!defaultDossier || t.dossierId === defaultDossier)) {
+                        if (activeReader.currentPageId !== t.pageId) activeReader.switchPage(t.pageId);
+                        setTimeout(() => activeReader.highlightTarget(t.blockId, t.xpath), 200);
+                        dlg.close();
+                      } else if (portalInst) {
+                        dlg.close();
+                        if (t.dossierId === 'Portal' && t.pageId === 'frontpage') {
+                          await portalInst.goToFrontPage(true);
+                          setTimeout(() => {
+                            const target = document.querySelector(`[data-uco-id="${t.blockId}"], [data-block-id="${t.blockId}"]`);
+                            target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          }, 220);
+                        } else if (t.dossierId === 'Portal') {
+                          await portalInst.openInDocumentReader(t.pageId, true);
+                          setTimeout(() => portalInst.reader?.highlightTarget(t.blockId, t.xpath), 260);
+                        } else {
+                          await portalInst.openProjectInPlace(t.dossierId, t.pageId, t.blockId, true);
+                        }
+                      } else {
+                        window.open(`../${t.dossierId}/index.html#${t.pageId}/${t.blockId}`, '_blank');
+                      }
+                    }
+                  }, '↗ Jump'),
+                  makeElement('button', {
+                    className: 'dr-nav-btn',
+                    style: { padding: '2px 8px', fontSize: '10px', color: isRes ? '#f59e0b' : '#10b981' },
+                    onclick: async () => {
+                      await MockServerAPI.getSharedInstance().setThreadStatus(t.threadId, isRes ? 'active' : 'resolved');
+                      await loadAndRender();
+                    }
+                  }, isRes ? '↺ Reopen' : '✓ Resolve')
+                ])
+              ])
+            ]);
+            listCol.appendChild(card);
+          });
+
+          buildCombinedPrompt();
+        };
+
+        const searchInput = makeElement('input', {
+          type: 'text',
+          placeholder: '🔍 Search comments or block text...',
+          style: {
+            flex: '1 1 200px', background: '#050811', color: '#00f2fe',
+            border: '1px solid #30363d', borderRadius: '6px', padding: '5px 10px', fontSize: '11.5px', outline: 'none'
+          },
+          oninput: (e) => { state.query = e.target.value.toLowerCase().trim(); loadAndRender(); }
+        });
+
+        const scopeSelect = makeElement('select', {
+          style: { background: '#0b111e', color: '#f8fafc', border: '1px solid #30363d', borderRadius: '6px', padding: '5px 8px', fontSize: '11px' },
+          onchange: (e) => { state.scope = e.target.value; state.selectedIds.clear(); loadAndRender(); }
+        }, [
+          defaultDossier ? makeElement('option', { value: 'current', selected: true }, `This Document (${defaultDossier})`) : null,
+          makeElement('option', { value: 'all', selected: !defaultDossier }, 'All Documents')
+        ].filter(Boolean));
+
+        const statusSelect = makeElement('select', {
+          style: { background: '#0b111e', color: '#f8fafc', border: '1px solid #30363d', borderRadius: '6px', padding: '5px 8px', fontSize: '11px' },
+          onchange: (e) => { state.statusFilter = e.target.value; loadAndRender(); }
+        }, [
+          makeElement('option', { value: 'active', selected: true }, 'Active Only'),
+          makeElement('option', { value: 'resolved' }, 'Resolved'),
+          makeElement('option', { value: 'all' }, 'All Statuses')
+        ]);
+
+        const filterRow = makeElement('div', {
+          style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #1e293b' }
+        }, [
+          searchInput, scopeSelect, statusSelect,
+          makeElement('button', {
+            className: 'dr-nav-btn',
+            style: { padding: '4px 10px', fontSize: '10.5px' },
+            onclick: () => { allThreads.forEach(t => state.selectedIds.add(t.threadId)); loadAndRender(); }
+          }, '☑ Select All'),
+          makeElement('button', {
+            className: 'dr-nav-btn',
+            style: { padding: '4px 10px', fontSize: '10.5px' },
+            onclick: () => { state.selectedIds.clear(); loadAndRender(); }
+          }, '☐ Clear'),
+          makeElement('button', {
+            className: 'dr-nav-btn',
+            style: { padding: '4px 10px', fontSize: '10.5px', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)' },
+            onclick: async () => {
+              const ids = Array.from(state.selectedIds);
+              if (!ids.length) return;
+              for (const id of ids) {
+                await MockServerAPI.getSharedInstance().setThreadStatus(id, 'resolved');
+              }
+              state.selectedIds.clear();
+              await loadAndRender();
+            }
+          }, '🧹 Resolve Selected')
+        ]);
+
+        const modeBtnStd = makeElement('button', {
+          className: 'dr-tab-btn active',
+          onclick: () => { state.promptMode = 'standard'; modeBtnStd.classList.add('active'); modeBtnLuno.classList.remove('active'); buildCombinedPrompt(); }
+        }, '🧠 Standard LLM Prompt');
+
+        const modeBtnLuno = makeElement('button', {
+          className: 'dr-tab-btn',
+          onclick: () => { state.promptMode = 'luno'; modeBtnLuno.classList.add('active'); modeBtnStd.classList.remove('active'); buildCombinedPrompt(); }
+        }, '🌙 Luno Dev Prompt');
+
+        const rightCol = makeElement('div', {
+          style: { flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: '8px' }
+        }, [
+          makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' } }, [
+            makeElement('div', { style: { display: 'flex', gap: '4px' } }, [modeBtnStd, modeBtnLuno]),
+            makeElement('div', { style: { display: 'flex', gap: '6px' } }, [
+              makeElement('button', {
+                className: 'dr-nav-btn primary',
+                style: { padding: '5px 12px', fontSize: '11px', fontWeight: 'bold' },
+                onclick: (e) => {
+                  const btn = e.currentTarget;
+                  navigator.clipboard?.writeText(previewArea.value).then(() => {
+                    btn.textContent = '✓ Copied!';
+                    setTimeout(() => { btn.textContent = '📋 Copy Combined'; }, 1600);
+                  });
+                }
+              }, '📋 Copy Combined')
+            ])
+          ]),
+          previewArea
+        ]);
+
+        const splitGrid = makeElement('div', {
+          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '14px', flex: 1, minHeight: 0 }
+        }, [listCol, rightCol]);
+
+        wrap.append(filterRow, splitGrid);
+
+        const dlgW = Math.min(920, window.innerWidth - 20);
+        const dlgH = Math.min(600, window.innerHeight - 36);
+        const dlg = UITools.makeDialog({
+          title: '💬 Central Comments Hub — Browse, Resolve & Combine',
+          size: [dlgW, dlgH],
+          position: [Math.max(10, Math.floor((window.innerWidth - dlgW) / 2)), Math.max(18, Math.floor((window.innerHeight - dlgH) / 2))],
+          contentElement: wrap,
+          appendTo: document.body
+        });
+
+        await loadAndRender();
+        return dlg;
+      }
+  _syncPartialPills() {
+      if (typeof PartialDocumentEngine === 'undefined') return;
+      const dossierId = this.options.dossierId || this.brandTitle;
+      document.querySelectorAll('.dr-partial-block-btn').forEach(btn => {
+        const bId = btn.getAttribute('data-partial-block');
+        if (!bId) return;
+        const picked = PartialDocumentEngine.isBlockExplicitlySelected(dossierId, this.currentPageId, bId);
+        btn.textContent = picked ? '🧩 In Partial ✓' : '🧩 +Partial';
+        btn.classList.toggle('has-notes', picked);
+      });
+    }
 }
 
 globalThis.DocumentReader = DocumentReader;

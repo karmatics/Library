@@ -495,66 +495,46 @@ class CadPlanAardvark {
     }
   }
 
-  _openNoteOnSelected(defaultTab = 'note') {
-    if (!this.currentElement) return;
-    const el = this.currentElement;
+  async _openNoteOnSelected(defaultTab = 'note') {
+      if (!this.currentElement) return;
+      const el = this.currentElement;
 
-    this.isElementLocked = true;
-    this.lockedElement = el;
-    this._highlightElement(el);
-    this._closeRadialMenu();
+      this.isElementLocked = false;
+      this.lockedElement = null;
+      this._closeRadialMenu();
+      this._hideOverlay();
 
-    if (this.overlayElement) {
-      this.overlayElement.style.display = 'none';
-    }
+      const reader = this.options.documentReader || globalThis._activeDocumentReader || null;
+      const dossierId = this._getDossierId();
 
-    const reader = this.options.documentReader || globalThis._activeDocumentReader || null;
-    const dossierId = this._getDossierId();
+      const loc = (typeof CadPlanItemNotes !== 'undefined' && typeof CadPlanItemNotes.generateElementLocator === 'function')
+        ? CadPlanItemNotes.generateElementLocator(el)
+        : { key: el.id || 'target_block', isOfficial: false, xpath: '' };
 
-    const loc = (typeof CadPlanItemNotes !== 'undefined' && typeof CadPlanItemNotes.generateElementLocator === 'function')
-      ? CadPlanItemNotes.generateElementLocator(el)
-      : { key: el.id || 'target_block', isOfficial: false, xpath: '' };
+      const ctx = (typeof CadPlanDataRegistry !== 'undefined')
+        ? CadPlanDataRegistry.getElementContext(el)
+        : { blockId: loc.key, pageId: reader?.currentPageId || 'overview' };
 
-    const ctx = (typeof CadPlanDataRegistry !== 'undefined')
-      ? CadPlanDataRegistry.getElementContext(el)
-      : { blockId: loc.key, pageId: reader?.currentPageId || 'overview' };
+      const enclosing = el.closest('.dr-block-wrapper, [data-block-id]');
+      const blockId = enclosing?.getAttribute('data-block-id') || enclosing?.getAttribute('data-block') || loc.key;
+      const mountTarget = enclosing || el;
+      const preview = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180);
 
-    const activeDoc = reader?.getCurrentDoc?.() || { name: dossierId };
-
-    if (typeof CadPlanItemNotes !== 'undefined' && typeof CadPlanItemNotes.openBlockNotesDialog === 'function') {
-      const dlg = CadPlanItemNotes.openBlockNotesDialog(
-        ctx.pageId,
-        loc.key,
-        activeDoc,
-        () => {
-          this._highlightAnnotatedElements();
-          if (reader) {
-            if (typeof reader._updateBlockNoteBadges === 'function') reader._updateBlockNoteBadges();
-            if (typeof reader._populateSidePanelNotes === 'function') reader._populateSidePanelNotes();
-          }
-        },
-        reader,
-        { targetElement: el, locator: loc, dossierId, enclosingBlockId: ctx.blockId, defaultTab }
-      );
-
-      if (dlg && dlg.element) {
-        const clearConnectors = this._drawOuterCornerConnectors(el, dlg.element);
-        const origClose = dlg.options.onClose;
-        dlg.options.onClose = () => {
-          if (clearConnectors) clearConnectors();
-          this.isElementLocked = false;
-          this.lockedElement = null;
-          el.classList.remove('comments-active-note-target');
-          this._highlightAnnotatedElements();
-          if (this.isActive && this.currentElement) {
-            this._highlightElement(this.currentElement);
-          }
-          if (typeof origClose === 'function') origClose();
-        };
+      if (typeof DocumentReader !== 'undefined' && typeof DocumentReader.toggleInlineCommentSlot === 'function') {
+        await DocumentReader.toggleInlineCommentSlot(mountTarget, {
+          dossierId,
+          pageId: ctx.pageId,
+          blockId,
+          enclosingBlockId: ctx.blockId,
+          xpath: loc.xpath,
+          tagName: loc.tagName,
+          blockPreview: preview,
+          forceOpen: true,
+          startComposing: true
+        });
       }
+      this.deactivate();
     }
-  }
-
   _showHudMessage(text) {
     if (this.hudElement) {
       this.hudElement.textContent = text;
@@ -639,69 +619,26 @@ class CadPlanAardvark {
     }
   }
 
-  _highlightAnnotatedElements() {
-    if (typeof CadPlanItemNotes === 'undefined') return;
-    const localMap = CadPlanItemNotes.getLocalMap();
-    const dossierId = this._getDossierId();
-    const currentPageId = this.options.documentReader?.currentPageId || globalThis._activeDocumentReader?.currentPageId || null;
+  async _highlightAnnotatedElements() {
+      if (typeof MockServerAPI === 'undefined') return;
+      const dossierId = this._getDossierId();
+      const currentPageId = this.options.documentReader?.currentPageId || globalThis._activeDocumentReader?.currentPageId || null;
+      const threads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(dossierId);
+      const active = threads.filter(t => t.status !== 'resolved' && (!currentPageId || t.pageId === currentPageId));
 
-    const activeKeys = new Set();
-    Object.keys(localMap).forEach(key => {
-      const notes = localMap[key] || [];
-      const activeNotes = notes.filter(n => {
-        if (n.status === 'resolved') return false;
-        if (dossierId && n.dossierId && n.dossierId !== dossierId) return false;
-        if (currentPageId && n.pageId && n.pageId !== currentPageId) return false;
-        return true;
+      active.forEach(t => {
+        let targetEl = document.querySelector(`[data-block-id="${t.blockId}"], [data-block="${t.blockId}"]`);
+        if (!targetEl && t.xpath) {
+          try {
+            const res = document.evaluate(t.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+            if (res.singleNodeValue instanceof Element) targetEl = res.singleNodeValue;
+          } catch (e) {}
+        }
+        if (targetEl instanceof Element) {
+          targetEl.classList.add('cadplan-has-note-marker');
+        }
       });
-      if (activeNotes.length > 0) {
-        activeKeys.add(key);
-      }
-    });
-
-    document.querySelectorAll('.cadplan-has-note-marker').forEach(el => {
-      const blockId = el.getAttribute('data-block-id') || el.getAttribute('data-block') || el.id;
-      let hasActive = false;
-      for (const k of activeKeys) {
-        if (k.endsWith(`:${blockId}`)) {
-          hasActive = true;
-          break;
-        }
-      }
-      if (!hasActive) {
-        el.classList.remove('cadplan-has-note-marker', 'proposal-mode');
-      }
-    });
-
-    activeKeys.forEach(k => {
-      const notes = (localMap[k] || []).filter(n => n.status !== 'resolved');
-      const firstNote = notes[0];
-      if (!firstNote) return;
-
-      let targetEl = null;
-      if (firstNote.blockId) {
-        targetEl = document.querySelector(`[data-block-id="${firstNote.blockId}"]`) ||
-                   document.querySelector(`[data-block="${firstNote.blockId}"]`) ||
-                   document.getElementById(`block-${firstNote.blockId}`) ||
-                   document.getElementById(firstNote.blockId);
-      }
-
-      if (!targetEl && firstNote.xpath) {
-        try {
-          const res = document.evaluate(firstNote.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-          if (res.singleNodeValue instanceof Element) targetEl = res.singleNodeValue;
-        } catch (e) {}
-      }
-
-      if (targetEl instanceof Element) {
-        targetEl.classList.add('cadplan-has-note-marker');
-        if (notes.some(n => n.isLLM)) {
-          targetEl.classList.add('proposal-mode');
-        }
-      }
-    });
-  }
-
+    }
   _drawOuterCornerConnectors(element, dialogElement) {
     let svg = document.getElementById('cadplan-outer-corners-svg');
     if (!svg) {

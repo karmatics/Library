@@ -47,6 +47,14 @@ class AppColorUtils {
       }
       return null;
     }
-
-  
 }
+
+globalThis.AppColorUtils = AppColorUtils;
+if (typeof globalThis.ColorUtils === 'undefined') {
+  globalThis.ColorUtils = AppColorUtils;
+}
+if (typeof window !== 'undefined') {
+  window.AppColorUtils = AppColorUtils;
+  if (!window.ColorUtils) window.ColorUtils = AppColorUtils;
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = AppColorUtils;

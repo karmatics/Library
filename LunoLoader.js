@@ -90,95 +90,97 @@ class LunoLoader {
   }
 
   static async loadApp(containerId) {
-      try {
-        var cId = containerId || 'app-container';
-        var meta = null;
-
-        var base = window.location.origin + window.location.pathname;
-        if (!base.endsWith('/')) {
-          base = base.substring(0, base.lastIndexOf('/') + 1);
-        }
-
         try {
-          var res = await fetch(base + 'luno.json?v=' + Date.now());
-          if (res.ok) meta = await res.json();
-        } catch (e) {}
+          var cId = containerId || 'app-container';
+          var meta = null;
 
-        if (!meta) {
+          var base = window.location.origin + window.location.pathname;
+          if (!base.endsWith('/')) {
+            base = base.substring(0, base.lastIndexOf('/') + 1);
+          }
+
           try {
-            var resFallback = await fetch('./luno.json?v=' + Date.now());
-            if (resFallback.ok) meta = await resFallback.json();
-          } catch (e2) {}
+            var res = await fetch(base + 'luno.json?v=' + Date.now());
+            if (res.ok) meta = await res.json();
+          } catch (e) {}
+
+          if (!meta) {
+            try {
+              var resFallback = await fetch('./luno.json?v=' + Date.now());
+              if (resFallback.ok) meta = await resFallback.json();
+            } catch (e2) {}
+          }
+
+          if (!meta) {
+            throw new Error('Could not load luno.json for application.');
+          }
+
+          const statusMsg = document.getElementById('aardvark-boot-msg');
+          const updateBootStatus = (txt) => {
+            if (statusMsg) statusMsg.textContent = txt;
+          };
+
+          var libs = Array.isArray(meta.library) ? meta.library : [];
+          var libUrls = libs.map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
+
+          var styles = Array.isArray(meta.styles) ? meta.styles : [];
+          for (var s = 0; s < styles.length; s++) {
+            var styleUrl = LunoLoader.resolveScriptUrl(styles[s]);
+            LunoLoader.loadStylesheet(styleUrl);
+          }
+
+          updateBootStatus('Loading core libraries...');
+          await LunoLoader.loadScriptsInOrder(libUrls);
+
+          if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
+            DomBasics.run();
+          }
+
+          var scripts = Array.isArray(meta.main) ? meta.main : [];
+          var mainUrls = scripts.map(s => LunoLoader.resolveScriptUrl(s));
+
+          updateBootStatus('Loading player interface...');
+          await LunoLoader.loadScriptsInOrder(mainUrls, (cur, total) => {
+            updateBootStatus(`Loading player components (${cur}/${total})...`);
+          });
+
+          try {
+            await LunoLoader.applyPatchLog(meta.name);
+          } catch (plErr) {}
+
+          var entry = meta.entrypoint || {};
+          var clsName = entry.class || meta.mainClass || 'Main';
+          var mthName = entry.method || 'run';
+
+          var EntryClass = globalThis[clsName] || window[clsName];
+          if (!EntryClass) {
+            throw new Error('Entrypoint class [' + clsName + '] not found in loaded scope.');
+          }
+
+          var container = document.getElementById(cId) || document.body;
+          var inst = new EntryClass();
+
+          updateBootStatus('Launching...');
+          if (typeof inst[mthName] === 'function') {
+            await inst[mthName]({ container: container, meta: meta });
+          } else if (typeof EntryClass[mthName] === 'function') {
+            await EntryClass[mthName]({ container: container, meta: meta });
+          }
+
+          if (meta.universalComments) {
+            LunoLoader.ensureCommentsLoaded().then(() => {
+              if (typeof UniversalCommentsOverlay !== 'undefined') {
+                UniversalCommentsOverlay.attach(container, { dossierId: meta.name, pageId: 'overview' });
+              }
+            }).catch(() => {});
+          }
+
+        } catch (err) {
+          console.error('[LunoLoader Exception]', err);
+          var box = document.getElementById(containerId || 'app-container') || document.body;
+          box.innerHTML = '<div style="padding:1.5rem; background:#2c080a; color:#ff7b72; border:2px solid #f85149; border-radius:8px; font-family:monospace; margin:1rem;"><h3>⚠️ Application Load Error</h3><pre>' + err.message + '\n' + (err.stack || '') + '</pre></div>';
         }
-
-        if (!meta) {
-          throw new Error('Could not load luno.json for application.');
-        }
-
-        const statusMsg = document.getElementById('aardvark-boot-msg');
-        const updateBootStatus = (txt) => {
-          if (statusMsg) statusMsg.textContent = txt;
-        };
-
-        // 1. Prepare shared library dependencies & styles
-        var libs = Array.isArray(meta.library) ? meta.library : [];
-        var libUrls = libs.map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
-
-        var styles = Array.isArray(meta.styles) ? meta.styles : [];
-        for (var s = 0; s < styles.length; s++) {
-          var styleUrl = LunoLoader.resolveScriptUrl(styles[s]);
-          LunoLoader.loadStylesheet(styleUrl);
-        }
-
-        // Load library scripts in parallel
-        updateBootStatus('Loading core libraries...');
-        await LunoLoader.loadScriptsInOrder(libUrls);
-
-        // Ensure DOM primitives are live
-        if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
-          DomBasics.run();
-        }
-
-        // 2. Load main application scripts in parallel
-        var scripts = Array.isArray(meta.main) ? meta.main : [];
-        var mainUrls = scripts.map(s => LunoLoader.resolveScriptUrl(s));
-
-        updateBootStatus('Loading player interface...');
-        await LunoLoader.loadScriptsInOrder(mainUrls, (cur, total) => {
-          updateBootStatus(`Loading player components (${cur}/${total})...`);
-        });
-
-        // 3. Apply patch log if present
-        try {
-          await LunoLoader.applyPatchLog(meta.name);
-        } catch (plErr) {}
-
-        // 4. Mount entrypoint
-        var entry = meta.entrypoint || {};
-        var clsName = entry.class || meta.mainClass || 'Main';
-        var mthName = entry.method || 'run';
-
-        var EntryClass = globalThis[clsName] || window[clsName];
-        if (!EntryClass) {
-          throw new Error('Entrypoint class [' + clsName + '] not found in loaded scope.');
-        }
-
-        var container = document.getElementById(cId) || document.body;
-        var inst = new EntryClass();
-
-        updateBootStatus('Launching...');
-        if (typeof inst[mthName] === 'function') {
-          await inst[mthName]({ container: container, meta: meta });
-        } else if (typeof EntryClass[mthName] === 'function') {
-          await EntryClass[mthName]({ container: container, meta: meta });
-        }
-
-      } catch (err) {
-        console.error('[LunoLoader Exception]', err);
-        var box = document.getElementById(containerId || 'app-container') || document.body;
-        box.innerHTML = '<div style="padding:1.5rem; background:#2c080a; color:#ff7b72; border:2px solid #f85149; border-radius:8px; font-family:monospace; margin:1rem;"><h3>⚠️ Application Load Error</h3><pre>' + err.message + '\n' + (err.stack || '') + '</pre></div>';
       }
-    }
   static renderEmergencyCockpit(containerId, missingClass, meta) {
     const container = document.getElementById(containerId) || document.body;
     container.innerHTML = `
@@ -201,37 +203,40 @@ class LunoLoader {
   }
 
   static resolveScriptUrl(scriptPath) {
-    if (!scriptPath || typeof scriptPath !== 'string') return '';
-    var clean = scriptPath.replace(/\\/g, '/').trim();
+      if (!scriptPath || typeof scriptPath !== 'string') return '';
+      var clean = scriptPath.replace(/\\/g, '/').trim();
 
-    // If already absolute HTTP(S), leave as is
-    if (clean.startsWith('http://') || clean.startsWith('https://')) {
-      return clean;
-    }
+      if (clean.startsWith('http://') || clean.startsWith('https://')) {
+        return clean;
+      }
 
-    // Shared library files always point to /Library/
-    if (clean.startsWith('Library/') || clean.startsWith('/Library/') || clean.startsWith('library/') || clean.startsWith('/library/')) {
-      var libPath = clean.replace(/^\/?(?:Library|library)\//, '');
-      var account = (window.location.hostname.endsWith('.github.io'))
+      var account = (typeof window !== 'undefined' && window.location && window.location.hostname.endsWith('.github.io'))
         ? window.location.hostname.split('.')[0]
         : 'karmatics';
+      var isGh = (typeof window !== 'undefined' && window.location && window.location.hostname.endsWith('.github.io'));
 
-      return window.location.hostname.endsWith('.github.io')
-        ? 'https://' + account + '.github.io/Library/' + libPath
-        : '/Library/' + libPath;
+      if (clean.startsWith('../')) {
+        var relSibling = clean.replace(/^\.\.\//, '');
+        return isGh ? 'https://' + account + '.github.io/' + relSibling : '/' + relSibling;
+      }
+
+      if (clean.startsWith('Library/') || clean.startsWith('/Library/') || clean.startsWith('library/') || clean.startsWith('/library/')) {
+        var libPath = clean.replace(/^\/?(?:Library|library)\//, '');
+        return isGh ? 'https://' + account + '.github.io/Library/' + libPath : '/Library/' + libPath;
+      }
+
+      if (clean.startsWith('Comments/') || clean.startsWith('/Comments/')) {
+        var cmtPath = clean.replace(/^\/?Comments\//, '');
+        return isGh ? 'https://' + account + '.github.io/Comments/' + cmtPath : '/Comments/' + cmtPath;
+      }
+
+      clean = clean.replace(/^\/+/, '');
+      var base = window.location.origin + window.location.pathname;
+      if (!base.endsWith('/')) {
+        base = base.substring(0, base.lastIndexOf('/') + 1);
+      }
+      return base + clean;
     }
-
-    // App-specific scripts resolve strictly relative to the current page/repository path
-    // (e.g. /accuCad/js/AccuDraw.js instead of /js/AccuDraw.js)
-    clean = clean.replace(/^\/+/, '');
-
-    var base = window.location.origin + window.location.pathname;
-    if (!base.endsWith('/')) {
-      base = base.substring(0, base.lastIndexOf('/') + 1);
-    }
-    return base + clean;
-  }
-
   static loadScript(url) {
     return new Promise((resolve, reject) => {
       // Check if script already loaded
@@ -312,6 +317,152 @@ class LunoLoader {
       if (!Array.isArray(scriptPaths)) scriptPaths = [scriptPaths];
       const urls = scriptPaths.map(p => LunoLoader.resolveScriptUrl(p));
       return LunoLoader.loadScriptsInOrder(urls);
+    }
+
+  static async ensureCommentsLoaded() {
+        if (
+          typeof globalThis.Comments !== 'undefined' &&
+          typeof globalThis.CommentThreadView !== 'undefined' &&
+          typeof globalThis.CommentNode !== 'undefined' &&
+          typeof globalThis.CommentStyles !== 'undefined' &&
+          typeof globalThis.MockServerAPI !== 'undefined' &&
+          typeof globalThis.ServerAPI !== 'undefined' &&
+          typeof globalThis.UniversalCommentsOverlay !== 'undefined'
+        ) {
+          return true;
+        }
+
+        if (LunoLoader._commentsLoadPromise) {
+          return await LunoLoader._commentsLoadPromise;
+        }
+
+        LunoLoader._commentsLoadPromise = (async () => {
+          const urls = [];
+          if (typeof globalThis.CommunityOracle === 'undefined') {
+            urls.push(LunoLoader.resolveScriptUrl('Library/CommunityOracle.js'));
+          }
+          if (typeof globalThis.UniversalCommentsOverlay === 'undefined') {
+            urls.push(LunoLoader.resolveScriptUrl('Library/UniversalCommentsOverlay.js'));
+          }
+          const coreFiles = [
+            'Comments/js/DialogBoxExtended.js',
+            'Comments/js/CommentStyles.js',
+            'Comments/js/NameRenderer.js',
+            'Comments/js/CommentNode.js',
+            'Comments/js/RatingPanel.js',
+            'Comments/js/CommentToolbar.js',
+            'Comments/js/CommentThreadView.js',
+            'Comments/js/UserManager.js',
+            'Comments/js/UserAccountDialog.js',
+            'Comments/js/MockServerAPI.js',
+            'Comments/js/ServerAPI.js',
+            'Comments/js/CloudDatabaseDialog.js',
+            'Comments/js/Comments.js'
+          ];
+          coreFiles.forEach(f => urls.push(LunoLoader.resolveScriptUrl(f)));
+          await LunoLoader.loadScriptsInOrder(urls);
+          return typeof globalThis.Comments !== 'undefined';
+        })();
+
+        return await LunoLoader._commentsLoadPromise;
+      }
+  static async ensurePartialEngineLoaded() {
+      if (typeof globalThis.PartialDocumentEngine !== 'undefined') return true;
+      const url = LunoLoader.resolveScriptUrl('Library/PartialDocumentEngine.js');
+      await LunoLoader.loadScriptsInOrder([url]);
+      return typeof globalThis.PartialDocumentEngine !== 'undefined';
+    }
+
+  static async loadProjectIntoSpa(projectName) {
+      if (!projectName) throw new Error('loadProjectIntoSpa requires a projectName');
+      const resolveProjUrl = (rel) => {
+        const clean = String(rel || '').replace(/^\/+/, '');
+        if (clean.startsWith('http://') || clean.startsWith('https://')) return clean;
+        if (clean.startsWith('Library/') || clean.startsWith('Comments/') || clean.startsWith('../')) {
+          return LunoLoader.resolveScriptUrl(clean);
+        }
+        return LunoLoader.resolveScriptUrl(`../${projectName}/${clean}`);
+      };
+
+      const metaUrl = resolveProjUrl('luno.json') + '?v=' + Date.now();
+      const res = await fetch(metaUrl);
+      if (!res.ok) throw new Error(`Could not load ${projectName}/luno.json (HTTP ${res.status})`);
+      const meta = await res.json();
+
+      // 1. Load shared library dependencies cleanly (once globally)
+      const libs = Array.isArray(meta.library) ? meta.library : [];
+      const libUrls = libs.map(l => LunoLoader.resolveScriptUrl('Library/' + l.replace(/^(?:Library|library)\//, '')));
+      await LunoLoader.loadScriptsInOrder(libUrls);
+
+      if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
+        DomBasics.run();
+      }
+
+      // 2. Scope sibling stylesheets cleanly via data-spa-project
+      document.querySelectorAll('link[data-spa-project]').forEach(el => {
+        if (el.getAttribute('data-spa-project') !== projectName) {
+          el.disabled = true;
+        } else {
+          el.disabled = false;
+        }
+      });
+
+      const styles = Array.isArray(meta.styles) ? meta.styles : [];
+      for (const s of styles) {
+        const href = resolveProjUrl(s);
+        let existing = document.querySelector(`link[data-spa-project="${projectName}"][href="${href}"]`);
+        if (!existing) {
+          existing = document.createElement('link');
+          existing.rel = 'stylesheet';
+          existing.type = 'text/css';
+          existing.href = href;
+          existing.setAttribute('data-spa-project', projectName);
+          document.head.appendChild(existing);
+        } else {
+          existing.disabled = false;
+        }
+      }
+
+      // 3. Isolated per-project class evaluation (prevents global `Identifier already declared` collisions)
+      LunoLoader._projectClassMaps = LunoLoader._projectClassMaps || {};
+      LunoLoader._projectLoaded = LunoLoader._projectLoaded || new Set();
+
+      if (!LunoLoader._projectLoaded.has(projectName)) {
+        const classMap = {};
+        const mainFiles = Array.isArray(meta.main) ? meta.main : [];
+
+        for (const rel of mainFiles) {
+          const scriptUrl = resolveProjUrl(rel);
+          const text = await LunoLoader.fetchText(scriptUrl);
+          const declared = LunoLoader.extractClassNames(text);
+          const exportTail = declared.map(c => `if (typeof ${c} !== 'undefined') { globalThis['${c}'] = ${c}; __spaMap['${c}'] = ${c}; }`).join('\n');
+          const wrapped = `${text}\n;\n${exportTail}\n//# sourceURL=${projectName}/${rel}`;
+          const fn = new Function('__spaMap', 'window', 'globalThis', wrapped);
+          fn(classMap, window, globalThis);
+        }
+
+        LunoLoader._projectClassMaps[projectName] = classMap;
+        LunoLoader._projectLoaded.add(projectName);
+      } else {
+        const savedMap = LunoLoader._projectClassMaps[projectName] || {};
+        Object.entries(savedMap).forEach(([k, v]) => {
+          globalThis[k] = v;
+          if (typeof window !== 'undefined') window[k] = v;
+        });
+      }
+
+      const entry = meta.entrypoint || {};
+      const clsName = entry.class || meta.mainClass || 'Main';
+      const methodName = entry.method || 'run';
+      const EntryClass = (LunoLoader._projectClassMaps[projectName] && LunoLoader._projectClassMaps[projectName][clsName]) || globalThis[clsName];
+
+      return { meta, EntryClass, clsName, methodName };
+    }
+
+  static unloadSpaStyles() {
+      document.querySelectorAll('link[data-spa-project]').forEach(el => {
+        el.disabled = true;
+      });
     }
 }
 

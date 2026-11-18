@@ -53,54 +53,33 @@ class CadPlanItemNotes {
   }
 
   static async getAllNotes(dossierFilter = null) {
-      if (typeof CommentsItemNotes !== 'undefined' && typeof CommentsItemNotes.getAllNotes === 'function') {
-        try {
-          const ext = await CommentsItemNotes.getAllNotes(dossierFilter);
-          if (Array.isArray(ext) && ext.length > 0) return ext;
-        } catch (e) {}
-      }
-
-      // Direct autonomous fallback to local storage & IndexedDB
-      const map = this.getLocalMap();
-      const localNotes = [];
-      Object.keys(map).forEach(k => {
-        if (Array.isArray(map[k])) {
-          map[k].forEach(n => {
-            if (!dossierFilter || n.dossierId === dossierFilter || (n.key && n.key.startsWith(dossierFilter + ':'))) {
-              localNotes.push(n);
-            }
+      if (typeof MockServerAPI !== 'undefined') {
+        const threads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(dossierFilter);
+        const out = [];
+        threads.forEach(t => {
+          t.comments.forEach(c => {
+            out.push({
+              id: c.id,
+              key: `${t.dossierId}:${t.pageId}:${t.blockId}`,
+              blockKey: `${t.pageId}:${t.blockId}`,
+              dossierId: t.dossierId,
+              pageId: t.pageId,
+              blockId: t.blockId,
+              enclosingBlockId: t.enclosingBlockId || null,
+              text: c.text,
+              author: c.authorName,
+              timestamp: new Date(c.timestamp).getTime() || Date.now(),
+              status: t.status || 'active',
+              blockPreview: t.blockPreview || '',
+              xpath: t.xpath || null,
+              tagName: t.tagName || null
+            });
           });
-        }
-      });
-
-      const db = await this.getDB();
-      if (db) {
-        return new Promise((resolve) => {
-          try {
-            const tx = db.transaction(this.STORE_NAME, 'readonly');
-            const store = tx.objectStore(this.STORE_NAME);
-            const req = store.getAll();
-            req.onsuccess = () => {
-              const dbNotes = req.result || [];
-              const merged = new Map();
-              localNotes.forEach(n => merged.set(n.id, n));
-              dbNotes.forEach(n => {
-                if (!dossierFilter || n.dossierId === dossierFilter || (n.key && n.key.startsWith(dossierFilter + ':'))) {
-                  merged.set(n.id, n);
-                }
-              });
-              resolve(Array.from(merged.values()));
-            };
-            req.onerror = () => resolve(localNotes);
-          } catch (err) {
-            resolve(localNotes);
-          }
         });
+        return out;
       }
-
-      return localNotes;
+      return [];
     }
-
   static async getNotesForBlock(pageId, blockId, dossierId = null) {
         const resolvedDossier = this._resolveDossierId(dossierId);
         const key = `${resolvedDossier}:${pageId}:${blockId}`;
@@ -222,11 +201,18 @@ class CadPlanItemNotes {
       this._notify();
       return true;
     }
-  static subscribe(fn) {
-    this._subscribers.add(fn);
-    return () => this._subscribers.delete(fn);
-  }
 
+  static subscribe(fn) {
+      this._subscribers.add(fn);
+      let unsubMock = null;
+      if (typeof MockServerAPI !== 'undefined' && typeof MockServerAPI.subscribe === 'function') {
+        unsubMock = MockServerAPI.subscribe(fn);
+      }
+      return () => {
+        this._subscribers.delete(fn);
+        if (unsubMock) unsubMock();
+      };
+    }
   static _notify() {
     this._subscribers.forEach(fn => {
       try { fn(); } catch (e) {}
@@ -473,691 +459,35 @@ class CadPlanItemNotes {
         }
 
   static async openPromptBuilderDialog(docReader = null) {
-        const hostContainer = document.body;
-        const reader = docReader || globalThis._activeDocumentReader || null;
-        const promptText = await this.buildNotesDirectivePrompt(reader);
-        const dossierId = this._resolveDossierId(reader?.options?.dossierId, reader);
-        const allNotes = await this.getAllNotes(dossierId);
-        const activeNotes = allNotes.filter(n => n.status !== 'resolved');
-
-        const wrap = makeElement('div', {
-          style: {
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-            height: '100%',
-            color: '#e2e8f0',
-            fontFamily: 'var(--dr-font-sans, system-ui, sans-serif)'
-          }
-        });
-
-        const topBar = makeElement('div', {
-          style: {
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '6px 4px',
-            borderBottom: '1px solid #232d3f',
-            fontSize: '11.5px',
-            fontFamily: 'monospace'
-          }
-        }, [
-          makeElement('span', { style: { color: '#00f2fe', fontWeight: 'bold' } }, `⚡ Active Living Directives [${dossierId}]: ${activeNotes.length}`),
-          makeElement('span', { style: { color: '#10b981' } }, 'Connected to Luno Outbox')
-        ]);
-        wrap.appendChild(topBar);
-
-        const desc = makeElement('div', {
-          style: {
-            fontSize: '11px',
-            color: '#94a3b8',
-            lineHeight: '1.4',
-            background: 'rgba(0, 242, 254, 0.05)',
-            padding: '8px 12px',
-            borderRadius: '6px',
-            border: '1px solid rgba(0, 242, 254, 0.2)'
-          }
-        }, 'Packages all notes, universal element XPath locators, and code contexts into a compilable payload. Dispatches directly to Luno Outbox, saves to disk via Node.js server save, or copies to clipboard.');
-        wrap.appendChild(desc);
-
-        const codeArea = makeElement('textarea', {
-          style: {
-            flex: 1,
-            minHeight: '240px',
-            background: '#090d16',
-            color: '#7ee787',
-            border: '1.5px solid #232d3f',
-            borderRadius: '8px',
-            padding: '12px',
-            fontFamily: 'var(--dr-font-mono, monospace)',
-            fontSize: '12px',
-            lineHeight: '1.5',
-            resize: 'vertical',
-            outline: 'none',
-            whiteSpace: 'pre'
-          },
-          readonly: true,
-          spellcheck: false
-        });
-        codeArea.value = promptText;
-        wrap.appendChild(codeArea);
-
-        const footer = makeElement('div', {
-          style: {
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            paddingTop: '8px',
-            borderTop: '1px solid #232d3f',
-            gap: '8px',
-            flexWrap: 'wrap'
-          }
-        });
-
-        const leftButtons = makeElement('div', { style: { display: 'flex', gap: '8px' } }, [
-          makeElement('button', {
-            className: 'dr-nav-btn',
-            style: { color: '#f59e0b', borderColor: '#f59e0b66', fontSize: '11px' },
-            onclick: async () => {
-              if (confirm(`Archive/mark all ${activeNotes.length} active notes in [${dossierId}] as incorporated?`)) {
-                for (const n of activeNotes) {
-                  await CadPlanItemNotes.updateNote(n.id, { status: 'resolved' });
-                }
-                alert(`✓ Directives for [${dossierId}] archived.`);
-                dlg.close();
-                if (reader && typeof reader._updateBlockNoteBadges === 'function') {
-                  reader._updateBlockNoteBadges();
-                }
-              }
-            }
-          }, '🧹 Mark Incorporated')
-        ]);
-
-        const rightButtons = makeElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, [
-          makeElement('button', {
-            className: 'dr-nav-btn',
-            style: { background: '#271052', color: '#d2a8ff', borderColor: '#8257e5', fontSize: '11px', fontWeight: 'bold' },
-            onclick: () => {
-              const res = CadPlanItemNotes.dispatchToOutbox(`${dossierId} Living Spec Directives`, promptText);
-              if (res.channel === 'clipboard-fallback') {
-                alert('✓ Copied evolution prompt to clipboard (OutboxQueue not mounted in parent).');
-              } else {
-                alert(`✓ Dispatched evolution prompt directly to Luno Outbox via [${res.channel}]!`);
-              }
-              dlg.close();
-            }
-          }, '📤 Push to Outbox'),
-
-          makeElement('button', {
-            className: 'dr-nav-btn',
-            style: { background: '#0a233a', color: '#38bdf8', borderColor: '#0284c7', fontSize: '11px' },
-            onclick: async () => {
-              const dumpPath = `PromptDumps/${dossierId}_EvolutionDirectives.md`;
-              let savedSuccessfully = false;
-
-              try {
-                const res = await fetch(`/api/save?project=${encodeURIComponent(dossierId)}`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    files: [{ path: dumpPath, content: promptText }]
-                  })
-                });
-                const data = await res.json();
-                if (data && data.success) savedSuccessfully = true;
-              } catch (e) {}
-
-              if (savedSuccessfully) {
-                alert(`✓ Written directly to local disk at ${dumpPath}!`);
-                dlg.close();
-              } else {
-                const blob = new Blob([promptText], { type: 'text/markdown' });
-                const url = URL.createObjectURL(blob);
-                const a = makeElement('a', { href: url, download: `${dossierId}_Directives_${Date.now()}.md` });
-                a.click();
-                URL.revokeObjectURL(url);
-                dlg.close();
-              }
-            }
-          }, '⚡ Save to Disk'),
-
-          makeElement('button', {
-            className: 'dr-nav-btn primary',
-            style: { fontWeight: 'bold' },
-            onclick: (e) => {
-              const btn = e.currentTarget;
-              navigator.clipboard.writeText(promptText).then(() => {
-                btn.textContent = '✓ Copied!';
-                setTimeout(() => { btn.textContent = '📋 Copy Prompt'; }, 1800);
-              });
-            }
-          }, '📋 Copy Prompt')
-        ]);
-
-        footer.appendChild(leftButtons);
-        footer.appendChild(rightButtons);
-        wrap.appendChild(footer);
-
-        const dlgW = Math.min(660, window.innerWidth - 20);
-        const dlgH = Math.min(580, window.innerHeight - 40);
-
-        const dlg = UITools.makeDialog({
-          title: `⚡ Living Specification Evolution Deck [${dossierId}]`,
-          size: [dlgW, dlgH],
-          position: [Math.max(10, Math.floor((window.innerWidth - dlgW) / 2)), Math.max(16, Math.floor((window.innerHeight - dlgH) / 2))],
-          contentElement: wrap,
-          appendTo: hostContainer
-        });
-
-        return dlg;
+      const reader = docReader || globalThis._activeDocumentReader || null;
+      const dossierId = this._resolveDossierId(reader?.options?.dossierId, reader);
+      if (typeof DocumentReader !== 'undefined' && typeof DocumentReader.openCommentsHub === 'function') {
+        return await DocumentReader.openCommentsHub({ dossierId, reader });
       }
+      return null;
+    }
 
   static async openBlockNotesDialog(pageId, blockId, currentDoc, onUpdated, hostReader = null, extraOptions = {}) {
-          if (typeof CommentsItemNotes !== 'undefined' && typeof CommentsItemNotes.openBlockNotesDialog === 'function') {
-            return CommentsItemNotes.openBlockNotesDialog(pageId, blockId, currentDoc, onUpdated, hostReader, extraOptions);
-          }
+      const activeReader = hostReader || globalThis._activeDocumentReader || null;
+      const dossierId = this._resolveDossierId(extraOptions.dossierId, activeReader);
+      const targetEl = extraOptions.targetElement ||
+        document.querySelector(`[data-block-id="${blockId}"], [data-block="${blockId}"]`);
 
-          this._injectNoteStudioStyles();
-
-          const activeReader = hostReader || globalThis._activeDocumentReader || null;
-          const dossierId = this._resolveDossierId(extraOptions.dossierId, activeReader);
-          const notes = await this.getNotesForBlock(pageId, blockId, dossierId);
-          const activeNotes = notes.filter(n => n.status !== 'resolved');
-          const testReadyNote = notes.find(n => n.status === 'test_ready');
-          const hostContainer = document.body;
-
-          const wrap = makeElement('div', {
-            className: 'dr-note-studio-wrap',
-            style: {
-              display: 'flex', flexDirection: 'column', height: '100%', width: '100%',
-              boxSizing: 'border-box', gap: '10px',
-              fontFamily: 'var(--dr-font-sans, system-ui, sans-serif)',
-              color: '#f8fafc', overflow: 'hidden'
-            }
-          });
-
-          const targetLabel = extraOptions.locator?.tagName
-            ? `<${extraOptions.locator.tagName}#${blockId}>`
-            : `${pageId} / ${blockId}`;
-
-          let currentTab = extraOptions.defaultTab === 'thread' ? 'thread' : 'note';
-          const btnTabNote = makeElement('button', {
-            className: `dr-tab-btn ${currentTab === 'note' ? 'active' : ''}`,
-            style: { padding: '3px 10px', fontSize: '10.5px' },
-            onclick: () => switchStudioTab('note')
-          }, `📝 Directives (${activeNotes.length})`);
-
-          const btnTabThread = makeElement('button', {
-            className: `dr-tab-btn ${currentTab === 'thread' ? 'active' : ''}`,
-            style: { padding: '3px 10px', fontSize: '10.5px' },
-            onclick: () => switchStudioTab('thread')
-          }, '💬 Discussion');
-
-          const headerRibbon = makeElement('div', {
-            style: {
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              paddingBottom: '8px', borderBottom: '1px solid rgba(0, 242, 254, 0.2)',
-              fontSize: '11px', fontFamily: 'var(--dr-font-mono, monospace)', flexShrink: 0,
-              flexWrap: 'wrap', gap: '6px'
-            }
-          }, [
-            makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 } }, [
-              makeElement('span', { style: { color: '#00f2fe', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `🎯 [${dossierId}] ${targetLabel}`)
-            ]),
-            makeElement('div', { style: { display: 'flex', gap: '4px', alignItems: 'center' } }, [
-              btnTabNote,
-              btnTabThread
-            ])
-          ]);
-          wrap.appendChild(headerRibbon);
-
-          const noteTabBody = makeElement('div', {
-            style: {
-              display: currentTab === 'note' ? 'flex' : 'none',
-              flexDirection: 'column', gap: '10px', flex: '1 1 auto', minHeight: 0
-            }
-          });
-
-          const threadTabBody = makeElement('div', {
-            style: {
-              display: currentTab === 'thread' ? 'flex' : 'none',
-              flexDirection: 'column', gap: '10px', flex: '1 1 auto', minHeight: 0, overflowY: 'auto'
-            }
-          });
-
-          function switchStudioTab(tab) {
-            currentTab = tab;
-            btnTabNote.classList.toggle('active', tab === 'note');
-            btnTabThread.classList.toggle('active', tab === 'thread');
-            noteTabBody.style.display = tab === 'note' ? 'flex' : 'none';
-            threadTabBody.style.display = tab === 'thread' ? 'flex' : 'none';
-            if (tab === 'thread') renderDiscussionTab();
-          }
-
-          if (testReadyNote) {
-            const testCard = makeElement('div', {
-              className: 'dr-test-directive-banner',
-              style: {
-                background: 'rgba(192, 132, 252, 0.12)', border: '1.5px solid #c084fc',
-                boxShadow: '0 0 20px rgba(192, 132, 252, 0.25)', borderRadius: '8px',
-                padding: '10px 14px', display: 'flex', justifyContent: 'space-between',
-                alignItems: 'center', gap: '12px', flexShrink: 0
-              }
-            }, [
-              makeElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', flex: 1 } }, [
-                makeElement('strong', { style: { color: '#d2a8ff', fontSize: '11px', fontFamily: 'monospace' } }, '🧪 LLM TEST DIRECTIVE READY:'),
-                makeElement('div', { style: { color: '#f1f5f9', fontSize: '12px', lineHeight: '1.4' } }, testReadyNote.testInstructions || testReadyNote.text)
-              ]),
-              makeElement('button', {
-                className: 'dr-nav-btn primary',
-                style: {
-                  background: '#238636', borderColor: '#2ea043', color: '#fff',
-                  padding: '6px 14px', fontSize: '11.5px', fontWeight: 'bold', flexShrink: 0
-                },
-                onclick: async () => {
-                  CadPlanItemNotes.playHapticChime('verify');
-                  await CadPlanItemNotes.updateNote(testReadyNote.id, {
-                    status: 'resolved',
-                    verifiedTimestamp: Date.now()
-                  });
-                  if (typeof OutboxQueue !== 'undefined' && OutboxQueue.addBundle) {
-                    OutboxQueue.addBundle(`Verified: ${blockId}`, `✓ Verified fix for [${targetLabel}]: ${testReadyNote.testInstructions || testReadyNote.text}`);
-                  }
-                  dlg.close();
-                  if (onUpdated) onUpdated();
-                }
-              }, '✓ Verified — Got It!')
-            ]);
-            noteTabBody.appendChild(testCard);
-          }
-
-          if (activeNotes.length > 0) {
-            const historyDetails = makeElement('details', {
-              open: true,
-              style: {
-                background: 'rgba(15, 23, 42, 0.6)', border: '1px solid #1e293b',
-                borderRadius: '6px', padding: '6px 10px', fontSize: '11px',
-                color: '#cbd5e1', flexShrink: 0
-              }
-            });
-            const summary = makeElement('summary', {
-              style: { cursor: 'pointer', outline: 'none', color: '#38bdf8', fontWeight: 'bold' }
-            }, `📜 ${activeNotes.length} Existing Note${activeNotes.length === 1 ? '' : 's'} on this Block`);
-
-            const historyList = makeElement('div', {
-              style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px', maxHeight: '110px', overflowY: 'auto' }
-            });
-
-            activeNotes.forEach(n => {
-              const item = makeElement('div', {
-                style: {
-                  padding: '4px 8px', background: 'rgba(0,0,0,0.3)', borderLeft: '3px solid #00f2fe',
-                  borderRadius: '3px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px'
-                }
-              }, [
-                makeElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }, title: n.text }, n.text),
-                makeElement('button', {
-                  style: { background: 'transparent', border: 'none', color: '#10b981', cursor: 'pointer', fontSize: '10px', fontWeight: 'bold' },
-                  onclick: async () => {
-                    await CadPlanItemNotes.updateNote(n.id, { status: 'resolved' });
-                    CadPlanItemNotes.playHapticChime('commit');
-                    dlg.close();
-                    CadPlanItemNotes.openBlockNotesDialog(pageId, blockId, currentDoc, onUpdated, activeReader, { ...extraOptions, dossierId });
-                    if (onUpdated) onUpdated();
-                  }
-                }, '✓ Resolve'),
-                makeElement('button', {
-                  style: { background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '10px' },
-                  title: 'Delete note',
-                  onclick: async () => {
-                    await CadPlanItemNotes.deleteNote(n.id);
-                    dlg.close();
-                    CadPlanItemNotes.openBlockNotesDialog(pageId, blockId, currentDoc, onUpdated, activeReader, { ...extraOptions, dossierId });
-                    if (onUpdated) onUpdated();
-                  }
-                }, '✕')
-              ]);
-              historyList.appendChild(item);
-            });
-
-            historyDetails.appendChild(summary);
-            historyDetails.appendChild(historyList);
-            noteTabBody.appendChild(historyDetails);
-          }
-
-          const studioCanvas = makeElement('div', {
-            className: 'dr-dictation-studio-canvas',
-            style: {
-              flex: '1 1 auto', display: 'flex', flexDirection: 'column',
-              background: 'rgba(4, 7, 14, 0.95)', border: '1.5px solid rgba(0, 242, 254, 0.3)',
-              borderRadius: '10px', overflow: 'hidden',
-              boxShadow: 'inset 0 2px 10px rgba(0,0,0,0.8), 0 0 15px rgba(0, 242, 254, 0.08)'
-            }
-          });
-
-          const waveStatusText = makeElement('span', {
-            style: { fontSize: '11px', color: '#94a3b8', fontStyle: 'italic', fontFamily: 'monospace' }
-          }, '🎙️ Click "Start Listening" to dictate or type below...');
-
-          const waveBars = makeElement('div', { className: 'dr-audio-wave-bars' }, [
-            makeElement('span', { className: 'dr-wave-bar' }),
-            makeElement('span', { className: 'dr-wave-bar' }),
-            makeElement('span', { className: 'dr-wave-bar' }),
-            makeElement('span', { className: 'dr-wave-bar' })
-          ]);
-
-          const waveRibbon = makeElement('div', {
-            className: 'dr-waveform-ribbon',
-            style: {
-              padding: '6px 14px', background: 'rgba(15, 23, 42, 0.95)',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0
-            }
-          }, [waveStatusText, waveBars]);
-          studioCanvas.appendChild(waveRibbon);
-
-          let dictation = null;
-          let textInputArea = null;
-
-          if (typeof DictationWidget !== 'undefined') {
-            dictation = new DictationWidget({
-              compact: true,
-              placeholder: 'Speak freely or type your specification directive here...'
-            });
-
-            const dEl = dictation.getElement();
-            dEl.style.flex = '1';
-            dEl.style.display = 'flex';
-            dEl.style.flexDirection = 'column';
-            dEl.style.border = 'none';
-            dEl.style.borderRadius = '0';
-            dEl.style.background = 'transparent';
-
-            const dEditor = dEl.querySelector('.dictation-editor-content');
-            if (dEditor) {
-              dEditor.style.fontSize = '15px';
-              dEditor.style.lineHeight = '1.7';
-              dEditor.style.padding = '16px';
-              dEditor.style.color = '#f8fafc';
-              dEditor.style.minHeight = '150px';
-            }
-
-            const origToggle = dictation.toggleListening.bind(dictation);
-            dictation.toggleListening = () => {
-              origToggle();
-              const active = dictation.isListening;
-              waveBars.classList.toggle('active', active);
-              waveStatusText.textContent = active ? '🔴 Listening actively... (speak now)' : '🔇 Mic idle. Click to dictate.';
-              waveStatusText.style.color = active ? '#00f2fe' : '#94a3b8';
-              CadPlanItemNotes.playHapticChime(active ? 'mic-on' : 'mic-off');
-            };
-
-            studioCanvas.appendChild(dEl);
-          } else {
-            textInputArea = makeElement('textarea', {
-              placeholder: 'Type your directive or spec refinement here...',
-              style: {
-                flex: '1', width: '100%', minHeight: '150px', background: 'transparent',
-                color: '#f8fafc', border: 'none', padding: '16px', fontSize: '15px',
-                lineHeight: '1.7', fontFamily: 'var(--dr-font-sans, sans-serif)', outline: 'none', resize: 'none'
-              }
-            });
-            studioCanvas.appendChild(textInputArea);
-          }
-
-          noteTabBody.appendChild(studioCanvas);
-
-          const getCurrentText = () => {
-            if (dictation) {
-              const raw = dictation.editorContent ? (dictation.editorContent.innerText || dictation.getText()) : dictation.getText();
-              return (raw || '').replace(/[\u200B\u00A0]/g, ' ').trim();
-            }
-            return textInputArea?.value?.trim() || '';
-          };
-
-          const commitCurrentNote = async () => {
-            const val = getCurrentText();
-            if (!val) return null;
-            const preview = extraOptions.locator?.textSnippet ||
-              (extraOptions.targetElement ? (extraOptions.targetElement.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '');
-            const created = await CadPlanItemNotes.addNote(pageId, blockId, val, {
-              dossierId,
-              enclosingBlockId: extraOptions.enclosingBlockId || null,
-              author: 'Rob Brown',
-              blockPreview: preview,
-              xpath: extraOptions.locator?.xpath || null,
-              cssPath: extraOptions.locator?.cssPath || null,
-              tagName: extraOptions.locator?.tagName || null
-            });
-            if (extraOptions.targetElement) {
-              extraOptions.targetElement.classList.remove('dr-pulse-highlight');
-              void extraOptions.targetElement.offsetWidth;
-              extraOptions.targetElement.classList.add('dr-pulse-highlight');
-            }
-            if (dictation) dictation.clearContent();
-            if (textInputArea) textInputArea.value = '';
-            return created;
-          };
-
-          const actionFooter = makeElement('div', {
-            style: {
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              paddingTop: '6px', borderTop: '1px solid rgba(0, 242, 254, 0.15)', flexShrink: 0, gap: '8px', flexWrap: 'wrap'
-            }
-          }, [
-            makeElement('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } }, [
-              makeElement('button', {
-                className: 'dr-nav-btn',
-                style: { padding: '7px 10px', fontSize: '11px', color: '#94a3b8' },
-                onclick: () => {
-                  if (dictation) dictation.clearContent();
-                  if (textInputArea) textInputArea.value = '';
-                }
-              }, 'Clear'),
-              makeElement('button', {
-                className: 'dr-nav-btn',
-                style: { padding: '7px 11px', fontSize: '11px', color: '#d2a8ff', borderColor: '#8257e566' },
-                title: 'Save any draft note, compile all directives in this dossier, and open Outbox / LLM compiler',
-                onclick: async () => {
-                  await commitCurrentNote();
-                  if (onUpdated) onUpdated();
-                  dlg.close();
-                  CadPlanItemNotes.openPromptBuilderDialog(activeReader || { options: { dossierId } });
-                }
-              }, '⚡ Compile All')
-            ]),
-
-            makeElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, [
-              makeElement('button', {
-                className: 'dr-nav-btn',
-                style: {
-                  padding: '8px 14px', fontSize: '11.5px', fontWeight: '800',
-                  color: '#10b981', borderColor: '#10b98188', background: 'rgba(16, 185, 129, 0.12)',
-                  borderRadius: '20px', cursor: 'pointer'
-                },
-                title: 'Save this note and immediately copy the full LLM edit prompt to clipboard',
-                onclick: async (e) => {
-                  const btn = e.currentTarget;
-                  const created = await commitCurrentNote();
-                  if (!created && activeNotes.length === 0) return;
-
-                  CadPlanItemNotes.playHapticChime('commit');
-                  const prompt = await CadPlanItemNotes.buildNotesDirectivePrompt(activeReader || { options: { dossierId } });
-                  if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(prompt);
-                  }
-                  btn.textContent = '✓ Copied for LLM!';
-                  setTimeout(() => {
-                    dlg.close();
-                    if (onUpdated) onUpdated();
-                  }, 350);
-                }
-              }, '📋 Save & Copy for LLM'),
-
-              makeElement('button', {
-                className: 'dr-nav-btn primary dr-commit-directive-btn',
-                style: {
-                  padding: '9px 18px', fontSize: '12px', fontWeight: '800', letterSpacing: '0.04em',
-                  background: 'linear-gradient(135deg, #0284c7 0%, #00f2fe 100%)',
-                  color: '#070a13', border: 'none', borderRadius: '20px', cursor: 'pointer',
-                  boxShadow: '0 4px 18px rgba(0, 242, 254, 0.4)'
-                },
-                onclick: async (e) => {
-                  const btn = e.currentTarget;
-                  const created = await commitCurrentNote();
-                  if (!created) return;
-
-                  CadPlanItemNotes.playHapticChime('commit');
-                  btn.classList.add('dr-btn-commit-flash');
-                  btn.textContent = '✓ Pinned!';
-
-                  setTimeout(() => {
-                    dlg.close();
-                    if (onUpdated) onUpdated();
-                  }, 260);
-                }
-              }, '⚡ Commit & Pin')
-            ])
-          ]);
-          noteTabBody.appendChild(actionFooter);
-
-          let threadRendered = false;
-          async function renderDiscussionTab() {
-            if (threadRendered) return;
-            threadRendered = true;
-            threadTabBody.innerHTML = '';
-
-            const threadId = `thread_${dossierId}_${pageId}_${blockId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
-
-            if (typeof Comments !== 'undefined') {
-              const mount = makeElement('div', { style: { flex: 1, minHeight: '260px' } });
-              threadTabBody.appendChild(mount);
-              const app = new Comments();
-              app.init(mount, {
-                threadId,
-                showTitle: false,
-                elementAnchor: `${dossierId}:${pageId}:${blockId}`
-              });
-              return;
-            }
-
-            const adapter = (typeof SupabaseCommentsAdapter !== 'undefined') ? new SupabaseCommentsAdapter() : null;
-            const statusLine = makeElement('div', {
-              style: { fontSize: '10.5px', color: '#94a3b8', fontFamily: 'monospace' }
-            }, adapter && !adapter.isLocalFallback ? '☁️ Synced via Supabase' : '💾 Stored locally in browser');
-
-            const commentsList = makeElement('div', {
-              style: { flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', padding: '4px 0' }
-            });
-
-            const loadPosts = async () => {
-              commentsList.innerHTML = '';
-              let posts = [];
-              if (adapter) {
-                posts = await adapter.fetchComments(threadId);
-              } else {
-                try {
-                  posts = JSON.parse(localStorage.getItem(`local_thread_${threadId}`) || '[]');
-                } catch (e) { posts = []; }
-              }
-              if (posts.length === 0) {
-                commentsList.appendChild(makeElement('div', {
-                  style: { padding: '24px', textAlign: 'center', color: '#64748b', fontStyle: 'italic', fontSize: '12px' }
-                }, 'No discussion comments on this block yet. Start the conversation below.'));
-                return;
-              }
-              posts.forEach(p => {
-                commentsList.appendChild(makeElement('div', {
-                  style: {
-                    background: 'rgba(255,255,255,0.03)', border: '1px solid #1e293b',
-                    borderLeft: '3px solid #38bdf8', borderRadius: '6px', padding: '8px 10px'
-                  }
-                }, [
-                  makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#94a3b8', marginBottom: '4px' } }, [
-                    makeElement('strong', { style: { color: '#38bdf8' } }, p.author_name || 'Guest Reader'),
-                    makeElement('span', {}, p.created_at ? new Date(p.created_at).toLocaleString() : '')
-                  ]),
-                  makeElement('div', { style: { fontSize: '12px', color: '#f1f5f9', lineHeight: '1.5' } }, p.text)
-                ]));
-              });
-            };
-
-            const authorInput = makeElement('input', {
-              type: 'text',
-              placeholder: 'Your name (default: Rob Brown)',
-              value: localStorage.getItem('dr_comment_author') || 'Rob Brown',
-              style: {
-                background: '#050811', color: '#f8fafc', border: '1px solid #1e293b',
-                borderRadius: '6px', padding: '6px 10px', fontSize: '11.5px', outline: 'none'
-              }
-            });
-
-            const commentBox = makeElement('textarea', {
-              placeholder: 'Write a discussion comment on this block...',
-              style: {
-                minHeight: '76px', background: '#050811', color: '#f8fafc',
-                border: '1px solid #1e293b', borderRadius: '6px', padding: '8px 10px',
-                fontSize: '12.5px', lineHeight: '1.5', resize: 'vertical', outline: 'none'
-              }
-            });
-
-            const postBtn = makeElement('button', {
-              className: 'dr-nav-btn primary',
-              style: { alignSelf: 'flex-end', padding: '6px 14px', fontSize: '11.5px', fontWeight: 'bold' },
-              onclick: async () => {
-                const txt = commentBox.value.trim();
-                if (!txt) return;
-                const authorName = authorInput.value.trim() || 'Guest Reader';
-                localStorage.setItem('dr_comment_author', authorName);
-                if (adapter) {
-                  await adapter.postComment({
-                    threadId,
-                    authorName,
-                    text: txt,
-                    xpath: extraOptions.locator?.xpath || null
-                  });
-                } else {
-                  const key = `local_thread_${threadId}`;
-                  const arr = JSON.parse(localStorage.getItem(key) || '[]');
-                  arr.push({ id: 'c_' + Date.now(), author_name: authorName, text: txt, created_at: new Date().toISOString() });
-                  localStorage.setItem(key, JSON.stringify(arr));
-                }
-                commentBox.value = '';
-                await loadPosts();
-              }
-            }, '💬 Post Comment');
-
-            threadTabBody.append(statusLine, commentsList, authorInput, commentBox, postBtn);
-            await loadPosts();
-          }
-
-          wrap.append(noteTabBody, threadTabBody);
-          if (currentTab === 'thread') renderDiscussionTab();
-
-          const dlgW = Math.min(660, window.innerWidth - 20);
-          const dlgH = Math.min(580, window.innerHeight - 40);
-
-          const dlg = UITools.makeDialog({
-            title: `🏛️ Directives & Discussion • ${blockId}`,
-            size: [dlgW, dlgH],
-            position: [Math.max(10, Math.floor((window.innerWidth - dlgW) / 2)), Math.max(16, Math.floor((window.innerHeight - dlgH) / 2))],
-            contentElement: wrap,
-            appendTo: hostContainer,
-            onClose: () => {
-              if (dictation) dictation.stopListening();
-            }
-          });
-
-          if (dlg && dlg.element) {
-            dlg.element.style.background = '#080d1a';
-            dlg.element.style.border = '1.5px solid #00f2fe';
-            dlg.element.style.borderRadius = '14px';
-            dlg.element.style.boxShadow = '0 28px 75px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 242, 254, 0.35), 0 0 40px rgba(0, 242, 254, 0.2)';
-            dlg.element.style.backdropFilter = 'blur(20px)';
-          }
-
-          return dlg;
-        }
+      if (targetEl && typeof DocumentReader !== 'undefined' && typeof DocumentReader.toggleInlineCommentSlot === 'function') {
+        return await DocumentReader.toggleInlineCommentSlot(targetEl, {
+          dossierId,
+          pageId,
+          blockId,
+          enclosingBlockId: extraOptions.enclosingBlockId || null,
+          xpath: extraOptions.locator?.xpath || null,
+          tagName: extraOptions.locator?.tagName || null,
+          blockPreview: extraOptions.locator?.textSnippet || '',
+          forceOpen: true,
+          startComposing: true
+        });
+      }
+      return await DocumentReader.openCommentsHub({ dossierId, reader: activeReader });
+    }
   static async addAIProposal(pageId, blockId, proposalText, options = {}) {
     return await this.addNote(pageId, blockId, proposalText, {
       ...options,
