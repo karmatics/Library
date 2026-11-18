@@ -555,41 +555,44 @@ class KeyCommandHandler {
   static init() {
       if (navigator.userAgent.toLowerCase().indexOf('android') === -1) {
         this.focus();
+        if (this.keydownEventListener) {
+          window.removeEventListener('keydown', this.keydownEventListener);
+        }
         this.keydownEventListener = (e) => {
-          // 1. Absolute Release: If keyboard handling is paused, ignore everything immediately
           if (this.isPaused) return;
 
-          const tag = e.target?.tagName;
-          const isTextInput = tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable;
-          
-          if (isTextInput) {
-            // Bypass shortcut triggers inside our own accudraw input boxes (so users can type coordinates)
-            if (e.target?.classList && e.target.classList.contains('accudrawInput')) {
-              return;
-            }
-            // 2. Absolute Grab: If focus is inside an external field, actively swallow keys to prevent leakage
-            e.preventDefault();
-            e.stopPropagation();
+          // Release keystrokes completely when the user is typing in any edit field
+          // (including AccuDraw inputs, start/end time fields, search, and textareas).
+          if (this.isEditableTarget(e.target)) {
+            return;
           }
 
-          if (this.processInt(e.which, e)) {
+          const keyCode = e.which || e.keyCode;
+
+          if (this.processInt(keyCode, e)) {
             e.preventDefault();
             e.stopPropagation();
-          } else if (!this.isPaused) {
-            const s = String.fromCharCode(e.which);
-            const suc = s.toUpperCase();
-            if (this.processKey(suc)) {
-              e.preventDefault();
-              e.stopPropagation();
-            } else if (this.unusedKeyCallback) {
-              this.unusedKeyCallback({ key: s, event: e });
-            }
+            return;
+          }
+
+          // Do not hijack browser/OS modifier shortcuts (Ctrl+V, Ctrl+C, Ctrl+R, etc.)
+          if (e.ctrlKey || e.metaKey || e.altKey) {
+            return;
+          }
+
+          const s =
+            e.key && e.key.length === 1 ? e.key : String.fromCharCode(keyCode);
+          const suc = s.toUpperCase();
+          if (this.processKey(suc)) {
+            e.preventDefault();
+            e.stopPropagation();
+          } else if (this.unusedKeyCallback) {
+            this.unusedKeyCallback({ key: s, event: e });
           }
         };
         window.addEventListener('keydown', this.keydownEventListener);
       }
     }
-
   static getMenuOffset() {
       let x = 20; // Base padding from the safe edge
       let y = 180; // Pushed down to clear the header
@@ -611,5 +614,29 @@ class KeyCommandHandler {
 
   static destroy() {
       this.clear();
+    }
+
+  static isEditableTarget(el) {
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const type = (el.type || 'text').toLowerCase();
+        const nonEditable = [
+          'range',
+          'checkbox',
+          'radio',
+          'button',
+          'submit',
+          'reset',
+          'color',
+          'file',
+          'image',
+          'hidden',
+        ];
+        return !nonEditable.includes(type);
+      }
+      return false;
     }
 }
