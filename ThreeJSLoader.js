@@ -373,20 +373,27 @@ class ThreeJSLoader {
   }
 
   _onResize() {
-    if (!this.renderer || !this.camera) return;
-    const container = this.renderer.domElement.parentElement;
-    if (!container) return;
+      if (!this.renderer || !this.camera) return;
+      const container = this.renderer.domElement.parentElement;
+      if (!container) return;
 
-    const rect = container.getBoundingClientRect();
-    const w = rect.width || container.clientWidth;
-    const h = rect.height || container.clientHeight;
-    if (!w || !h) return;
+      const rect = container.getBoundingClientRect();
+      const w = rect.width || container.clientWidth;
+      const h = rect.height || container.clientHeight;
+      if (!w || !h) return;
 
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h, false);
-  }
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h, false);
 
+      if (this.scene) {
+        this.scene.traverse((child) => {
+          if (child.material && child.material.resolution && typeof child.material.resolution.set === 'function') {
+            child.material.resolution.set(w, h);
+          }
+        });
+      }
+    }
   resize(width, height) {
     this._onResize();
     return true;
@@ -480,6 +487,93 @@ class ThreeJSLoader {
       }
       return this.isBloomActive;
   }
+
+  async loadAccuDraw(options = {}) {
+      if (!this.scene || !this.camera || !this.renderer || !this.THREE) {
+        throw new Error('[ThreeJSLoader.loadAccuDraw] Initialize ThreeJSLoader before loading AccuDraw.');
+      }
+
+      const CDN_BASE = 'https://cdn.jsdelivr.net/npm/three@0.153.0';
+      const THREE_URL = CDN_BASE + '/build/three.module.js';
+      const ADDONS = CDN_BASE + '/examples/jsm';
+
+      if (!globalThis.Line2 || !globalThis.LineGeometry || !globalThis.LineMaterial) {
+        const loadAddon = async (subPath) => {
+          const blobUrl = await this._fetchAndRewrite(ADDONS + subPath, THREE_URL, 1);
+          return await import(blobUrl);
+        };
+        const [mSeg, mGeo, mMat, mLine2] = await Promise.all([
+          loadAddon('/lines/LineSegmentsGeometry.js'),
+          loadAddon('/lines/LineGeometry.js'),
+          loadAddon('/lines/LineMaterial.js'),
+          loadAddon('/lines/Line2.js')
+        ]);
+        this.modules.LineSegmentsGeometry = globalThis.LineSegmentsGeometry = mSeg.LineSegmentsGeometry;
+        this.modules.LineGeometry = globalThis.LineGeometry = mGeo.LineGeometry;
+        this.modules.LineMaterial = globalThis.LineMaterial = mMat.LineMaterial;
+        this.modules.Line2 = globalThis.Line2 = mLine2.Line2;
+      }
+
+      if (typeof globalThis.CadModules === 'undefined') {
+        const cadModulesUrl = this._resolveLibraryAssetUrl('Library/CadModules.js');
+        try {
+          await new Promise((resolve, reject) => {
+            if (typeof globalThis.CadModules !== 'undefined') return resolve();
+            const s = document.createElement('script');
+            s.src = cadModulesUrl;
+            s.onload = () => resolve();
+            s.onerror = () => reject(new Error(`Failed to load ${cadModulesUrl}`));
+            document.head.appendChild(s);
+          });
+        } catch (e) {
+          // Fallback to legacy AccuCadSlices.js if CadModules isn't present
+          if (typeof globalThis.AccuCadSlices === 'undefined') {
+            const sliceUrl = this._resolveLibraryAssetUrl('accuCad/js/AccuCadSlices.js');
+            await new Promise((resolve, reject) => {
+              const s = document.createElement('script');
+              s.src = sliceUrl;
+              s.onload = () => resolve();
+              s.onerror = () => reject(new Error(`Failed to load ${sliceUrl}`));
+              document.head.appendChild(s);
+            });
+          }
+        }
+      }
+
+      if (typeof globalThis.CadModules !== 'undefined') {
+        return await globalThis.CadModules.mountOnThreeJSLoader(this, options);
+      }
+      if (typeof globalThis.AccuCadSlices !== 'undefined') {
+        return await globalThis.AccuCadSlices.mountOnThreeJSLoader(this, options);
+      }
+      throw new Error('[ThreeJSLoader.loadAccuDraw] CadModules unavailable.');
+    }
+  _resolveLibraryAssetUrl(relPath) {
+      const clean = String(relPath || '').replace(/^\/+/, '');
+      if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.resolveScriptUrl === 'function') {
+        return LunoLoader.resolveScriptUrl(clean);
+      }
+      if (typeof window !== 'undefined' && window.location) {
+        const host = window.location.hostname || '';
+        if (host.endsWith('.github.io')) {
+          const user = host.split('.')[0] || 'karmatics';
+          return `https://${user}.github.io/${clean}`;
+        }
+        if (window.location.protocol === 'about:') {
+          try {
+            const pHost = window.parent?.location?.hostname || '';
+            if (pHost.endsWith('.github.io')) {
+              return `https://${pHost.split('.')[0] || 'karmatics'}.github.io/${clean}`;
+            }
+            if (window.parent?.location?.origin && window.parent.location.origin !== 'null') {
+              return `${window.parent.location.origin}/${clean}`;
+            }
+          } catch (e) {}
+          return `https://karmatics.github.io/${clean}`;
+        }
+      }
+      return `/${clean}`;
+    }
 }
 
 globalThis.ThreeJSLoader = ThreeJSLoader;

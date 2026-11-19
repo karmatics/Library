@@ -1,16 +1,13 @@
 class SupabaseCommentsAdapter {
-  /**
-   * Supabase Client-Side Persistence Adapter for Public Static Deployments.
-   * Enables public GitHub Pages viewers to read and submit in-situ comments,
-   * voting threads, and author annotations via Supabase's PostgREST API
-   * without exposing private home network IPs or requiring server hosting.
-   */
-  constructor(options = {}) {
-    this.supabaseUrl = options.supabaseUrl || localStorage.getItem('dr_supabase_url') || '';
-    this.anonKey = options.anonKey || localStorage.getItem('dr_supabase_key') || '';
-    this.isLocalFallback = !this.supabaseUrl || !this.anonKey;
-  }
 
+  constructor(options = {}) {
+      const ls = typeof localStorage !== 'undefined' ? localStorage : null;
+      this.supabaseUrl = options.supabaseUrl ||
+        (ls && (ls.getItem('dr_supabase_url') || ls.getItem('comments_supabase_url'))) || '';
+      this.anonKey = options.anonKey ||
+        (ls && (ls.getItem('dr_supabase_key') || ls.getItem('comments_supabase_key'))) || '';
+      this.isLocalFallback = !this.supabaseUrl || !this.anonKey;
+    }
   static getSqlSchema() {
     return `-- ==============================================================================
 -- 🏛️ ROB BROWN OPUS & COMMENTS SUPABASE RELATIONAL SCHEMA
@@ -166,6 +163,46 @@ CREATE POLICY "Anyone can vote on a comment" ON public.comment_votes FOR INSERT 
     localStorage.setItem(`local_thread_${threadId}`, JSON.stringify(list));
     return item;
   }
+
+  static configure(supabaseUrl = '', anonKey = '') {
+      const cleanUrl = String(supabaseUrl || '').trim().replace(/\/+$/, '');
+      const cleanKey = String(anonKey || '').trim();
+      if (typeof localStorage !== 'undefined') {
+        if (cleanUrl) {
+          localStorage.setItem('dr_supabase_url', cleanUrl);
+          localStorage.setItem('comments_supabase_url', cleanUrl);
+        } else {
+          localStorage.removeItem('dr_supabase_url');
+          localStorage.removeItem('comments_supabase_url');
+        }
+        if (cleanKey) {
+          localStorage.setItem('dr_supabase_key', cleanKey);
+          localStorage.setItem('comments_supabase_key', cleanKey);
+        } else {
+          localStorage.removeItem('dr_supabase_key');
+          localStorage.removeItem('comments_supabase_key');
+        }
+      }
+      return { supabaseUrl: cleanUrl, anonKey: cleanKey, configured: Boolean(cleanUrl && cleanKey) };
+    }
+
+  static getAllLocalThreads(prefixFilter = 'local_thread_') {
+      const result = {};
+      if (typeof localStorage === 'undefined') return result;
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(prefixFilter)) {
+            const threadId = key.slice(prefixFilter.length);
+            const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              result[threadId] = parsed;
+            }
+          }
+        }
+      } catch (e) {}
+      return result;
+    }
 }
 
 globalThis.SupabaseCommentsAdapter = SupabaseCommentsAdapter;
