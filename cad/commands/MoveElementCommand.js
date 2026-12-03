@@ -25,105 +25,89 @@ class MoveElementCommand {
     }
 
     onMouseDown(data) {
-      const event = data.event;
-      if (event && event.button !== 0) return; // Only process left click
+          const event = data.event;
+          if (event && event.button !== 0) return; // Only process left click
 
-      if (this.state === 1) {
-        let target = null;
-        let anchor = null;
+          if (this.state === 1) {
+            let target = null;
+            let anchor = null;
 
-        // Capture tentative point if active
-        if (this.base._tentativeOriginalPoint) {
-          target = this.base._highlightedElement;
-          anchor = this.base._tentativeOriginalPoint.slice();
-        } else {
-          // Fallback to currently hovered/highlighted element
-          target = this.hoveredElement;
-          anchor = data.point ? data.point.slice() : null;
-        }
-
-        if (target) {
-          this.selectedElement = target;
-          this.originalState = ElementOperations.backupState(target);
-
-          if (this.useDifferentStartPoint) {
-            // Transition to State 3: Wait for user to define custom anchor
-            this.state = 3;
-          } else {
-            // Direct Move: Use current click/snap as anchor
-            this.anchorPoint = anchor;
-            this.state = 2;
-
-            if (!this.makeCopy) {
-              ElementOperations.ghostOriginal(this.selectedElement);
+            if (this.base._tentativeOriginalPoint) {
+              target = this.base._highlightedElement;
+              anchor = this.base._tentativeOriginalPoint.slice();
+            } else {
+              target = this.hoveredElement;
+              anchor = data.point ? data.point.slice() : null;
             }
 
-            // IMMEDIATELY update AccuDraw origin to start point
+            if (target) {
+              this.selectedElement = target;
+              this.originalState = ElementOperations.backupState(target);
+
+              if (this.useDifferentStartPoint) {
+                this.state = 3;
+              } else {
+                this.anchorPoint = anchor;
+                this.state = 2;
+
+                if (!this.makeCopy) {
+                  ElementOperations.ghostOriginal(this.selectedElement);
+                }
+
+                if (this.anchorPoint) {
+                  this.base.setOrigin(this.anchorPoint.slice());
+                }
+              }
+
+              if (typeof TentativePointHandler !== 'undefined') {
+                TentativePointHandler._clearTentativePoint(this.base);
+              }
+            }
+          } else if (this.state === 3) {
+            this.anchorPoint = data.point ? data.point.slice() : null;
             if (this.anchorPoint) {
+              this.state = 2;
+
+              if (!this.makeCopy) {
+                ElementOperations.ghostOriginal(this.selectedElement);
+              }
+
               this.base.setOrigin(this.anchorPoint.slice());
             }
-          }
+          } else if (this.state === 2) {
+            if (this.selectedElement && this.anchorPoint) {
+              const offset = [
+                data.point[0] - this.anchorPoint[0],
+                data.point[1] - this.anchorPoint[1],
+                data.point[2] - this.anchorPoint[2]
+              ];
 
-          // Force clear active tentative marker
-          if (typeof TentativePointHandler !== 'undefined') {
-            TentativePointHandler._clearTentativePoint(this.base);
-          }
-        }
-      } else if (this.state === 3) {
-        // Defining custom anchor
-        this.anchorPoint = data.point ? data.point.slice() : null;
-        if (this.anchorPoint) {
-          this.state = 2; // Transition to moving
+              if (this.makeCopy) {
+                const clone = this.cloneElementWithOffset(this.selectedElement, offset, false);
+                if (clone) {
+                  clone.id = Math.random().toString(36).substr(2, 9);
+                  clone.isTemporary = false;
+                  this.base.cadElements.push(clone);
+                  ElementOperations.rebuildPermanentVisual(this.base, clone);
+                  this.selectedElement = clone;
+                }
+              } else {
+                ElementOperations.restoreOriginal(this.selectedElement);
+                this.applyTranslation(this.selectedElement, offset);
+                ElementOperations.rebuildPermanentVisual(this.base, this.selectedElement);
+              }
 
-          if (!this.makeCopy) {
-            ElementOperations.ghostOriginal(this.selectedElement);
-          }
+              this.base.setOrigin(data.point.slice());
 
-          // IMMEDIATELY update AccuDraw origin to custom start point
-          this.base.setOrigin(this.anchorPoint.slice());
-        }
-      } else if (this.state === 2) {
-        if (this.selectedElement && this.anchorPoint) {
-          const offset = [
-            data.point[0] - this.anchorPoint[0],
-            data.point[1] - this.anchorPoint[1],
-            data.point[2] - this.anchorPoint[2]
-          ];
+              this.anchorPoint = data.point.slice();
+              this.originalState = ElementOperations.backupState(this.selectedElement);
 
-          if (this.makeCopy) {
-            const clone = this.cloneElementWithOffset(this.selectedElement, offset);
-            if (clone) {
-              clone.id = Math.random().toString(36).substr(2, 9);
-              clone.isTemporary = false;
-              this.base.cadElements.push(clone);
-              ElementOperations.rebuildPermanentVisual(this.base, clone);
-
-              // UPDATE SELECTOR REFERENCE: Subsequent copies/moves offset from this newly dropped copy
-              this.selectedElement = clone;
+              if (!this.makeCopy) {
+                ElementOperations.ghostOriginal(this.selectedElement);
+              }
             }
-          } else {
-            // Restore original styles before permanent translation update
-            ElementOperations.restoreOriginal(this.selectedElement);
-            
-            // Apply vector displacement permanently
-            this.applyTranslation(this.selectedElement, offset);
-            ElementOperations.rebuildPermanentVisual(this.base, this.selectedElement);
-          }
-
-          // Set AccuDraw origin to final destination point
-          this.base.setOrigin(data.point.slice());
-
-          // CONTINUOUS ACCEPTS: Prepare the element for the next move relative to this new point
-          this.anchorPoint = data.point.slice();
-          this.originalState = ElementOperations.backupState(this.selectedElement);
-
-          if (!this.makeCopy) {
-            ElementOperations.ghostOriginal(this.selectedElement);
           }
         }
-      }
-    }
-
     onMouseMove(data) {
       if (this.state === 1) {
         this.handleHover(data);
@@ -155,120 +139,129 @@ class MoveElementCommand {
       }
     }
 
-    
-
     applyTranslation(el, offset) {
-      if (el.type === 'path') {
-        el.vertices.forEach(v => {
-          v.point[0] += offset[0];
-          v.point[1] += offset[1];
-          v.point[2] += offset[2];
-        });
-        el.points = el.vertices.map(v => [...v.point]);
-        el.updateDimensions();
-      } else if (el.type === 'capsule') {
-        el.start[0] += offset[0];
-        el.start[1] += offset[1];
-        el.start[2] += offset[2];
-        el.end[0] += offset[0];
-        el.end[1] += offset[1];
-        el.end[2] += offset[2];
-        el.points = [el.start.slice(), el.end.slice()];
-        el.updateDimensions();
-      } else if (el.type === 'rectangle') {
-        el.start[0] += offset[0];
-        el.start[1] += offset[1];
-        el.start[2] += offset[2];
-        el.end[0] += offset[0];
-        el.end[1] += offset[1];
-        el.end[2] += offset[2];
-        el.updateDimensions();
-      } else if (el.type === 'arc') {
-        el.startPt[0] += offset[0];
-        el.startPt[1] += offset[1];
-        el.startPt[2] += offset[2];
-        el.center[0] += offset[0];
-        el.center[1] += offset[1];
-        el.center[2] += offset[2];
-        el.endPt[0] += offset[0];
-        el.endPt[1] += offset[1];
-        el.endPt[2] += offset[2];
-        el.updateDimensions();
-      } else if (el.type === 'curve') {
-        el.controlPoints.forEach(p => {
-          p[0] += offset[0];
-          p[1] += offset[1];
-          p[2] += offset[2];
-        });
-        el.points = el.controlPoints;
-        el.updateDimensions();
-      } else if (el.type === 'circle') {
-        el.points.forEach(p => {
-          p[0] += offset[0];
-          p[1] += offset[1];
-          p[2] += offset[2];
-        });
-      }
-    }
-
-    
-
-    
-
-    
-
-    
+          if (el.type === 'path') {
+            el.vertices.forEach(v => {
+              v.point[0] += offset[0];
+              v.point[1] += offset[1];
+              v.point[2] += offset[2];
+            });
+            el.points = el.vertices.map(v => [...v.point]);
+            el.updateDimensions();
+          } else if (el.type === 'capsule') {
+            el.start[0] += offset[0];
+            el.start[1] += offset[1];
+            el.start[2] += offset[2];
+            el.end[0] += offset[0];
+            el.end[1] += offset[1];
+            el.end[2] += offset[2];
+            el.points = [el.start.slice(), el.end.slice()];
+            el.updateDimensions();
+          } else if (el.type === 'rectangle') {
+            el.start[0] += offset[0];
+            el.start[1] += offset[1];
+            el.start[2] += offset[2];
+            el.end[0] += offset[0];
+            el.end[1] += offset[1];
+            el.end[2] += offset[2];
+            el.updateDimensions();
+          } else if (el.type === 'arc') {
+            el.startPt[0] += offset[0];
+            el.startPt[1] += offset[1];
+            el.startPt[2] += offset[2];
+            el.center[0] += offset[0];
+            el.center[1] += offset[1];
+            el.center[2] += offset[2];
+            el.endPt[0] += offset[0];
+            el.endPt[1] += offset[1];
+            el.endPt[2] += offset[2];
+            el.updateDimensions();
+          } else if (el.type === 'curve') {
+            el.controlPoints.forEach(p => {
+              p[0] += offset[0];
+              p[1] += offset[1];
+              p[2] += offset[2];
+            });
+            el.points = el.controlPoints;
+            el.updateDimensions();
+          } else if (el.type === 'circle') {
+            el.points.forEach(p => {
+              p[0] += offset[0];
+              p[1] += offset[1];
+              p[2] += offset[2];
+            });
+          } else if (el.type === 'object3d') {
+            el.position[0] += offset[0];
+            el.position[1] += offset[1];
+            el.position[2] += offset[2];
+            el.updateDimensions();
+          }
+        }
 
     updatePreview(offset) {
-      if (this.previewShape) {
-        this.base.view.scene.remove(this.previewShape);
-        ElementOperations.disposeObject(this.previewShape);
-        this.previewShape = null;
-      }
+          if (this.previewShape) {
+            this.base.view.scene.remove(this.previewShape);
+            ElementOperations.disposeObject(this.previewShape);
+            this.previewShape = null;
+          }
 
-      const clone = this.cloneElementWithOffset(this.selectedElement, offset);
-      if (!clone) return;
+          const clone = this.cloneElementWithOffset(this.selectedElement, offset, true);
+          if (!clone) return;
 
-      this.previewShape = ElementOperations.renderPreviewObject(this.base, clone);
-      if (this.previewShape) {
-        this.base.view.scene.add(this.previewShape);
-      }
-    }
+          this.previewShape = ElementOperations.renderPreviewObject(this.base, clone);
+          if (this.previewShape) {
+            this.base.view.scene.add(this.previewShape);
+          }
+        }
 
-    cloneElementWithOffset(el, offset) {
-      if (el.type === 'path') {
-        const cl = PathElement.fromJSON(el.toJSON());
-        this.applyTranslation(cl, offset);
-        return cl;
-      } else if (el.type === 'capsule') {
-        const cl = CapsuleElement.fromJSON(el.toJSON());
-        this.applyTranslation(cl, offset);
-        return cl;
-      } else if (el.type === 'rectangle') {
-        const cl = RectangleElement.fromJSON(el.toJSON());
-        this.applyTranslation(cl, offset);
-        return cl;
-      } else if (el.type === 'arc') {
-        const cl = ArcElement.fromJSON(el.toJSON());
-        this.applyTranslation(cl, offset);
-        return cl;
-      } else if (el.type === 'curve') {
-        const cl = CurveElement.fromJSON(el.toJSON());
-        this.applyTranslation(cl, offset);
-        return cl;
-      } else if (el.type === 'circle') {
-        const cl = {
-          type: 'circle',
-          id: el.id,
-          color: el.color,
-          points: el.points.map(p => [...p])
-        };
-        this.applyTranslation(cl, offset);
-        return cl;
-      }
-      return null;
-    }
-
+    cloneElementWithOffset(el, offset, isPreview = false) {
+          if (el.type === 'path') {
+            const cl = PathElement.fromJSON(el.toJSON());
+            this.applyTranslation(cl, offset);
+            return cl;
+          } else if (el.type === 'capsule') {
+            const cl = CapsuleElement.fromJSON(el.toJSON());
+            this.applyTranslation(cl, offset);
+            return cl;
+          } else if (el.type === 'rectangle') {
+            const cl = RectangleElement.fromJSON(el.toJSON());
+            this.applyTranslation(cl, offset);
+            return cl;
+          } else if (el.type === 'arc') {
+            const cl = ArcElement.fromJSON(el.toJSON());
+            this.applyTranslation(cl, offset);
+            return cl;
+          } else if (el.type === 'curve') {
+            const cl = CurveElement.fromJSON(el.toJSON());
+            this.applyTranslation(cl, offset);
+            return cl;
+          } else if (el.type === 'circle') {
+            const cl = {
+              type: 'circle',
+              id: el.id,
+              color: el.color,
+              points: el.points.map(p => [...p])
+            };
+            this.applyTranslation(cl, offset);
+            return cl;
+          } else if (el.type === 'object3d') {
+            let cl = null;
+            if (isPreview && typeof el.clonePreviewObject === 'function') {
+              const previewObj = el.clonePreviewObject();
+              if (previewObj) {
+                cl = new Object3DElement(previewObj, { subType: el.subType, label: el.label });
+                cl.position = [...el.position];
+                cl.quaternion = [...el.quaternion];
+                cl.scale = [...el.scale];
+              }
+            } else if (!isPreview && typeof el.clonePermanent === 'function') {
+              cl = el.clonePermanent(globalThis.THREE, this.base?.view?.scene || null);
+            }
+            if (cl) this.applyTranslation(cl, offset);
+            return cl;
+          }
+          return null;
+        }
     
 
     reset() {
@@ -340,4 +333,21 @@ class MoveElementCommand {
         }
       ];
     }
+
+  beginOnElement(target, anchorPt = null) {
+        if (!target) return false;
+        this.reset();
+        const anchor = anchorPt
+          ? anchorPt.slice()
+          : (target.position ? target.position.slice() : (target.center ? target.center.slice() : [0, 0, 0]));
+        this.selectedElement = target;
+        this.originalState = ElementOperations.backupState(target);
+        this.anchorPoint = anchor;
+        this.state = 2;
+        if (!this.makeCopy) {
+          ElementOperations.ghostOriginal(this.selectedElement);
+        }
+        this.base.setOrigin(this.anchorPoint.slice());
+        return true;
+      }
 }

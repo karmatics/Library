@@ -32,39 +32,90 @@ class ScaleElementCommand {
     }
 
     onMouseDown(data) {
-      const event = data.event;
-      if (event && event.button !== 0) return; // Only left clicks
+          const event = data.event;
+          if (event && event.button !== 0) return;
 
-      if (this.state === 1) {
-        let target = null;
-        let anchor = null;
+          if (this.state === 1) {
+            let target = null;
+            let anchor = null;
 
-        // Capture tentative point if active
-        if (this.base._tentativeOriginalPoint) {
-          target = this.base._highlightedElement;
-          anchor = this.base._tentativeOriginalPoint.slice();
-        } else {
-          target = this.hoveredElement;
-          anchor = data.point ? data.point.slice() : null;
-        }
+            if (this.base._tentativeOriginalPoint) {
+              target = this.base._highlightedElement;
+              anchor = this.base._tentativeOriginalPoint.slice();
+            } else {
+              target = this.hoveredElement;
+              anchor = data.point ? data.point.slice() : null;
+            }
 
-        if (target && anchor) {
-          this.selectedElement = target;
-          this.originalState = ElementOperations.backupState(target);
+            if (target && anchor) {
+              this.selectedElement = target;
+              this.originalState = ElementOperations.backupState(target);
 
-          if (this.useDifferentStartPoint) {
-            this.state = 4; // Define custom Pivot Point
-          } else {
-            // CAD Precision Scale: Pivot is exactly the snapped click/selection point (anchor)
-            this.pivotPoint = anchor.slice();
-            this.startReferencePoint = anchor.slice();
-            this.state = 2; // Begin scaling immediately
+              if (this.useDifferentStartPoint) {
+                this.state = 4;
+              } else {
+                this.pivotPoint = anchor.slice();
+                this.startReferencePoint = anchor.slice();
+                this.state = 2;
 
-            if (this.base.accuDrawLogic) {
-              this.base.accuDrawLogic.pushContextState();
-              this.hasPushedContextState = true;
+                if (this.base.accuDrawLogic) {
+                  this.base.accuDrawLogic.pushContextState();
+                  this.hasPushedContextState = true;
 
-              // Compute custom stable 3D plane from P1 and P2
+                  const P1 = new THREE.Vector3(...this.pivotPoint);
+                  const P2 = new THREE.Vector3(...this.startReferencePoint);
+
+                  const xAxis = P2.clone().sub(P1).normalize();
+                  const currentNormal = new THREE.Vector3(...this.base.rotationMatrix[2]);
+                  let zAxis = new THREE.Vector3().crossVectors(xAxis, currentNormal);
+                  if (zAxis.length() < 1e-6) {
+                    zAxis = currentNormal.clone();
+                  } else {
+                    zAxis.normalize();
+                  }
+                  const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+
+                  const localRotationMatrix = [
+                    [xAxis.x, xAxis.y, xAxis.z],
+                    [yAxis.x, yAxis.y, yAxis.z],
+                    [zAxis.x, zAxis.y, zAxis.z]
+                  ];
+
+                  this.base.accuDrawLogic.setRotation(localRotationMatrix);
+
+                  if (this.base.accuDraw) {
+                    this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
+                  }
+                }
+
+                this.base.setOrigin(this.pivotPoint.slice());
+              }
+
+              if (typeof TentativePointHandler !== 'undefined') {
+                TentativePointHandler._clearTentativePoint(this.base);
+              }
+            }
+          } else if (this.state === 4) {
+            this.pivotPoint = data.point ? data.point.slice() : null;
+            if (this.pivotPoint) {
+              this.state = 3;
+
+              if (this.base.accuDrawLogic) {
+                this.base.accuDrawLogic.pushContextState();
+                this.hasPushedContextState = true;
+              }
+
+              this.base.setOrigin(this.pivotPoint.slice());
+            }
+          } else if (this.state === 3) {
+            this.startReferencePoint = data.point ? data.point.slice() : null;
+            if (this.startReferencePoint) {
+              this.state = 2;
+
+              if (!this.makeCopy) {
+                ElementOperations.ghostOriginal(this.selectedElement);
+              }
+
               const P1 = new THREE.Vector3(...this.pivotPoint);
               const P2 = new THREE.Vector3(...this.startReferencePoint);
 
@@ -84,115 +135,55 @@ class ScaleElementCommand {
                 [zAxis.x, zAxis.y, zAxis.z]
               ];
 
-              this.base.accuDrawLogic.setRotation(localRotationMatrix);
-              
+              if (this.base.accuDrawLogic) {
+                this.base.accuDrawLogic.setRotation(localRotationMatrix);
+              }
               if (this.base.accuDraw) {
                 this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
               }
+
+              this.base.setOrigin(this.pivotPoint.slice());
             }
+          } else if (this.state === 2) {
+            if (this.selectedElement && this.pivotPoint && this.startReferencePoint && data.point) {
+              const endTargetPoint = data.point.slice();
 
-            // Set AccuDraw origin exactly to Pivot Point
-            this.base.setOrigin(this.pivotPoint.slice());
-          }
+              if (this.makeCopy) {
+                const clone = this.cloneElementWithScale(
+                  this.selectedElement,
+                  this.pivotPoint,
+                  this.startReferencePoint,
+                  endTargetPoint,
+                  false
+                );
+                if (clone) {
+                  clone.id = Math.random().toString(36).substr(2, 9);
+                  clone.isTemporary = false;
+                  this.base.cadElements.push(clone);
+                  ElementOperations.rebuildPermanentVisual(this.base, clone);
+                  this.selectedElement = clone;
+                }
+              } else {
+                ElementOperations.restoreOriginal(this.selectedElement);
+                this.applyScale(
+                  this.selectedElement,
+                  this.pivotPoint,
+                  this.startReferencePoint,
+                  endTargetPoint
+                );
+                ElementOperations.rebuildPermanentVisual(this.base, this.selectedElement);
+              }
 
-          if (typeof TentativePointHandler !== 'undefined') {
-            TentativePointHandler._clearTentativePoint(this.base);
-          }
-        }
-      } else if (this.state === 4) {
-        this.pivotPoint = data.point ? data.point.slice() : null;
-        if (this.pivotPoint) {
-          this.state = 3; // Now define reference start Point
+              this.base.setOrigin(this.pivotPoint.slice());
+              this.startReferencePoint = endTargetPoint;
+              this.originalState = ElementOperations.backupState(this.selectedElement);
 
-          if (this.base.accuDrawLogic) {
-            this.base.accuDrawLogic.pushContextState();
-            this.hasPushedContextState = true;
-          }
-
-          this.base.setOrigin(this.pivotPoint.slice());
-        }
-      } else if (this.state === 3) {
-        this.startReferencePoint = data.point ? data.point.slice() : null;
-        if (this.startReferencePoint) {
-          this.state = 2; // Begin scaling
-
-          if (!this.makeCopy) {
-            ElementOperations.ghostOriginal(this.selectedElement);
-          }
-
-          // Compute custom stable 3D plane from P1 and P2
-          const P1 = new THREE.Vector3(...this.pivotPoint);
-          const P2 = new THREE.Vector3(...this.startReferencePoint);
-
-          const xAxis = P2.clone().sub(P1).normalize();
-          const currentNormal = new THREE.Vector3(...this.base.rotationMatrix[2]);
-          let zAxis = new THREE.Vector3().crossVectors(xAxis, currentNormal);
-          if (zAxis.length() < 1e-6) {
-            zAxis = currentNormal.clone();
-          } else {
-            zAxis.normalize();
-          }
-          const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
-
-          const localRotationMatrix = [
-            [xAxis.x, xAxis.y, xAxis.z],
-            [yAxis.x, yAxis.y, yAxis.z],
-            [zAxis.x, zAxis.y, zAxis.z]
-          ];
-
-          if (this.base.accuDrawLogic) {
-            this.base.accuDrawLogic.setRotation(localRotationMatrix);
-          }
-          if (this.base.accuDraw) {
-            this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
-          }
-
-          // Keep compass at pivotPoint
-          this.base.setOrigin(this.pivotPoint.slice());
-        }
-      } else if (this.state === 2) {
-        if (this.selectedElement && this.pivotPoint && this.startReferencePoint && data.point) {
-          const endTargetPoint = data.point.slice();
-
-          if (this.makeCopy) {
-            const clone = this.cloneElementWithScale(
-              this.selectedElement,
-              this.pivotPoint,
-              this.startReferencePoint,
-              endTargetPoint
-            );
-            if (clone) {
-              clone.id = Math.random().toString(36).substr(2, 9);
-              clone.isTemporary = false;
-              this.base.cadElements.push(clone);
-              ElementOperations.rebuildPermanentVisual(this.base, clone);
-              this.selectedElement = clone;
+              if (!this.makeCopy) {
+                ElementOperations.ghostOriginal(this.selectedElement);
+              }
             }
-          } else {
-            ElementOperations.restoreOriginal(this.selectedElement);
-            this.applyScale(
-              this.selectedElement,
-              this.pivotPoint,
-              this.startReferencePoint,
-              endTargetPoint
-            );
-            ElementOperations.rebuildPermanentVisual(this.base, this.selectedElement);
-          }
-
-          // Set AccuDraw origin back to pivot
-          this.base.setOrigin(this.pivotPoint.slice());
-
-          // Reset to state 3 with the new scaled element
-          this.startReferencePoint = endTargetPoint;
-          this.originalState = ElementOperations.backupState(this.selectedElement);
-
-          if (!this.makeCopy) {
-            ElementOperations.ghostOriginal(this.selectedElement);
           }
         }
-      }
-    }
-
     onMouseMove(data) {
       if (this.state === 1 || this.state === 4) {
         this.handleHover(data);
@@ -263,197 +254,207 @@ class ScaleElementCommand {
     }
 
     updatePreview(endPoint) {
-      if (this.previewShape) {
-        this.base.view.scene.remove(this.previewShape);
-        ElementOperations.disposeObject(this.previewShape);
-        this.previewShape = null;
-      }
+          if (this.previewShape) {
+            this.base.view.scene.remove(this.previewShape);
+            ElementOperations.disposeObject(this.previewShape);
+            this.previewShape = null;
+          }
 
-      if (this.scaleGuidesGroup) {
-        this.base.view.scene.remove(this.scaleGuidesGroup);
-        ElementOperations.disposeObject(this.scaleGuidesGroup);
-        this.scaleGuidesGroup = null;
-      }
+          if (this.scaleGuidesGroup) {
+            this.base.view.scene.remove(this.scaleGuidesGroup);
+            ElementOperations.disposeObject(this.scaleGuidesGroup);
+            this.scaleGuidesGroup = null;
+          }
 
-      const clone = this.cloneElementWithScale(
-        this.selectedElement,
-        this.pivotPoint,
-        this.startReferencePoint,
-        endPoint
-      );
-      if (!clone) return;
+          const clone = this.cloneElementWithScale(
+            this.selectedElement,
+            this.pivotPoint,
+            this.startReferencePoint,
+            endPoint,
+            true
+          );
+          if (!clone) return;
 
-      this.previewShape = ElementOperations.renderPreviewObject(this.base, clone);
-      if (this.previewShape) {
-        this.base.view.scene.add(this.previewShape);
-      }
+          this.previewShape = ElementOperations.renderPreviewObject(this.base, clone);
+          if (this.previewShape) {
+            this.base.view.scene.add(this.previewShape);
+          }
 
-      // Draw active scale guides
-      const guides = new THREE.Group();
-      guides.userData.isPickable = false;
-      this.scaleGuidesGroup = guides;
+          const guides = new THREE.Group();
+          guides.userData.isPickable = false;
+          this.scaleGuidesGroup = guides;
 
-      const compassSize = this.base.accuDraw?.options?.size || 1.0;
-      const ballRadius = compassSize * 0.05;
+          const compassSize = this.base.accuDraw?.options?.size || 1.0;
+          const ballRadius = compassSize * 0.05;
 
-      const pVec = new THREE.Vector3(...this.pivotPoint);
-      const sVec = new THREE.Vector3(...this.startReferencePoint);
-      const eVec = new THREE.Vector3(...endPoint);
+          const pVec = new THREE.Vector3(...this.pivotPoint);
+          const sVec = new THREE.Vector3(...this.startReferencePoint);
+          const eVec = new THREE.Vector3(...endPoint);
 
-      // Pivot Ball (Blue)
-      const pivotGeo = new THREE.SphereGeometry(ballRadius, 16, 16);
-      const pivotMat = new THREE.MeshBasicMaterial({ color: 0x0088ff, depthTest: false });
-      const pivotMesh = new THREE.Mesh(pivotGeo, pivotMat);
-      pivotMesh.position.copy(pVec);
-      pivotMesh.renderOrder = 99999;
-      guides.add(pivotMesh);
+          const pivotGeo = new THREE.SphereGeometry(ballRadius, 16, 16);
+          const pivotMat = new THREE.MeshBasicMaterial({ color: 0x0088ff, depthTest: false });
+          const pivotMesh = new THREE.Mesh(pivotGeo, pivotMat);
+          pivotMesh.position.copy(pVec);
+          pivotMesh.renderOrder = 99999;
+          guides.add(pivotMesh);
 
-      // Reference start ball (Green)
-      const startGeo = new THREE.SphereGeometry(ballRadius, 16, 16);
-      const startMat = new THREE.MeshBasicMaterial({ color: 0x00ff66, depthTest: false });
-      const startMesh = new THREE.Mesh(startGeo, startMat);
-      startMesh.position.copy(sVec);
-      startMesh.renderOrder = 99999;
-      guides.add(startMesh);
+          const startGeo = new THREE.SphereGeometry(ballRadius, 16, 16);
+          const startMat = new THREE.MeshBasicMaterial({ color: 0x00ff66, depthTest: false });
+          const startMesh = new THREE.Mesh(startGeo, startMat);
+          startMesh.position.copy(sVec);
+          startMesh.renderOrder = 99999;
+          guides.add(startMesh);
 
-      // Scale target ball (Yellow)
-      const endGeo = new THREE.SphereGeometry(ballRadius, 16, 16);
-      const endMat = new THREE.MeshBasicMaterial({ color: 0xffff00, depthTest: false });
-      const endMesh = new THREE.Mesh(endGeo, endMat);
-      endMesh.position.copy(eVec);
-      endMesh.renderOrder = 99999;
-      guides.add(endMesh);
+          const endGeo = new THREE.SphereGeometry(ballRadius, 16, 16);
+          const endMat = new THREE.MeshBasicMaterial({ color: 0xffff00, depthTest: false });
+          const endMesh = new THREE.Mesh(endGeo, endMat);
+          endMesh.position.copy(eVec);
+          endMesh.renderOrder = 99999;
+          guides.add(endMesh);
 
-      // Dashed Line 1: Pivot to reference start
-      const r1Points = [pVec.x, pVec.y, pVec.z, sVec.x, sVec.y, sVec.z];
-      const r1Geometry = new LineGeometry();
-      r1Geometry.setPositions(r1Points);
-      const r1Material = new LineMaterial({
-        color: 0x00ff66,
-        linewidth: 2,
-        dashed: true,
-        dashScale: 5,
-        dashSize: 0.1,
-        gapSize: 0.08,
-        resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
-        depthTest: false
-      });
-      const r1Line = new Line2(r1Geometry, r1Material);
-      r1Line.computeLineDistances();
-      r1Line.renderOrder = 99999;
-      guides.add(r1Line);
+          const r1Points = [pVec.x, pVec.y, pVec.z, sVec.x, sVec.y, sVec.z];
+          const r1Geometry = new LineGeometry();
+          r1Geometry.setPositions(r1Points);
+          const r1Material = new LineMaterial({
+            color: 0x00ff66,
+            linewidth: 2,
+            dashed: true,
+            dashScale: 5,
+            dashSize: 0.1,
+            gapSize: 0.08,
+            resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
+            depthTest: false
+          });
+          const r1Line = new Line2(r1Geometry, r1Material);
+          r1Line.computeLineDistances();
+          r1Line.renderOrder = 99999;
+          guides.add(r1Line);
 
-      // Dashed Line 2: Pivot to target scale point
-      const r2Points = [pVec.x, pVec.y, pVec.z, eVec.x, eVec.y, eVec.z];
-      const r2Geometry = new LineGeometry();
-      r2Geometry.setPositions(r2Points);
-      const r2Material = new LineMaterial({
-        color: 0xffff00,
-        linewidth: 2,
-        dashed: true,
-        dashScale: 5,
-        dashSize: 0.1,
-        gapSize: 0.08,
-        resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
-        depthTest: false
-      });
-      const r2Line = new Line2(r2Geometry, r2Material);
-      r2Line.computeLineDistances();
-      r2Line.renderOrder = 99999;
-      guides.add(r2Line);
+          const r2Points = [pVec.x, pVec.y, pVec.z, eVec.x, eVec.y, eVec.z];
+          const r2Geometry = new LineGeometry();
+          r2Geometry.setPositions(r2Points);
+          const r2Material = new LineMaterial({
+            color: 0xffff00,
+            linewidth: 2,
+            dashed: true,
+            dashScale: 5,
+            dashSize: 0.1,
+            gapSize: 0.08,
+            resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
+            depthTest: false
+          });
+          const r2Line = new Line2(r2Geometry, r2Material);
+          r2Line.computeLineDistances();
+          r2Line.renderOrder = 99999;
+          guides.add(r2Line);
 
-      this.base.view.scene.add(guides);
-    }
+          this.base.view.scene.add(guides);
+        }
 
-    cloneElementWithScale(el, pivot, start, end) {
-      let cl = null;
-      if (el.type === 'path') {
-        cl = PathElement.fromJSON(el.toJSON());
-      } else if (el.type === 'capsule') {
-        cl = CapsuleElement.fromJSON(el.toJSON());
-      } else if (el.type === 'rectangle') {
-        cl = RectangleElement.fromJSON(el.toJSON());
-      } else if (el.type === 'arc') {
-        cl = ArcElement.fromJSON(el.toJSON());
-      } else if (el.type === 'curve') {
-        cl = CurveElement.fromJSON(el.toJSON());
-      } else if (el.type === 'circle') {
-        cl = {
-          type: 'circle',
-          id: el.id,
-          color: el.color,
-          points: el.points.map(p => [...p])
-        };
-      }
-      if (cl) {
-        this.applyScale(cl, pivot, start, end);
-      }
-      return cl;
-    }
+    cloneElementWithScale(el, pivot, start, end, isPreview = false) {
+          let cl = null;
+          if (el.type === 'path') {
+            cl = PathElement.fromJSON(el.toJSON());
+          } else if (el.type === 'capsule') {
+            cl = CapsuleElement.fromJSON(el.toJSON());
+          } else if (el.type === 'rectangle') {
+            cl = RectangleElement.fromJSON(el.toJSON());
+          } else if (el.type === 'arc') {
+            cl = ArcElement.fromJSON(el.toJSON());
+          } else if (el.type === 'curve') {
+            cl = CurveElement.fromJSON(el.toJSON());
+          } else if (el.type === 'circle') {
+            cl = {
+              type: 'circle',
+              id: el.id,
+              color: el.color,
+              points: el.points.map(p => [...p])
+            };
+          } else if (el.type === 'object3d') {
+            if (isPreview && typeof el.clonePreviewObject === 'function') {
+              const previewObj = el.clonePreviewObject();
+              if (previewObj) {
+                cl = new Object3DElement(previewObj, { subType: el.subType, label: el.label });
+                cl.position = [...el.position];
+                cl.quaternion = [...el.quaternion];
+                cl.scale = [...el.scale];
+              }
+            } else if (!isPreview && typeof el.clonePermanent === 'function') {
+              cl = el.clonePermanent(globalThis.THREE, this.base?.view?.scene || null);
+            }
+          }
+          if (cl) {
+            this.applyScale(cl, pivot, start, end);
+          }
+          return cl;
+        }
 
     applyScale(el, pivot, start, end) {
-      const pVec = new THREE.Vector3(...pivot);
-      const sVec = new THREE.Vector3(...start);
-      const eVec = new THREE.Vector3(...end);
+          const pVec = new THREE.Vector3(...pivot);
+          const sVec = new THREE.Vector3(...start);
+          const eVec = new THREE.Vector3(...end);
 
-      const dStart = pVec.distanceTo(sVec);
-      const dEnd = pVec.distanceTo(eVec);
+          const dStart = pVec.distanceTo(sVec);
+          const dEnd = pVec.distanceTo(eVec);
 
-      if (dStart < 1e-6) return;
-      const s = dEnd / dStart;
+          if (dStart < 1e-6) return;
+          const s = dEnd / dStart;
 
-      const scalePt = (pt) => {
-        const q = new THREE.Vector3(...pt);
-        if (this.maintainAspectRatio) {
-          // Uniform Scale
-          const offset = q.clone().sub(pVec);
-          return pVec.clone().add(offset.multiplyScalar(s)).toArray();
-        } else {
-          // Non-uniform Vector Stretch along the start vector direction
-          const u = sVec.clone().sub(pVec).normalize();
-          const offset = q.clone().sub(pVec);
-          const parallelLen = offset.dot(u);
-          const scaledOffset = offset.clone().addScaledVector(u, parallelLen * (s - 1));
-          return pVec.clone().add(scaledOffset).toArray();
+          const scalePt = (pt) => {
+            const q = new THREE.Vector3(...pt);
+            if (this.maintainAspectRatio) {
+              const offset = q.clone().sub(pVec);
+              return pVec.clone().add(offset.multiplyScalar(s)).toArray();
+            } else {
+              const u = sVec.clone().sub(pVec).normalize();
+              const offset = q.clone().sub(pVec);
+              const parallelLen = offset.dot(u);
+              const scaledOffset = offset.clone().addScaledVector(u, parallelLen * (s - 1));
+              return pVec.clone().add(scaledOffset).toArray();
+            }
+          };
+
+          if (el.type === 'path') {
+            el.vertices.forEach(v => {
+              v.point = scalePt(v.point);
+            });
+            el.points = el.vertices.map(v => [...v.point]);
+            el.updateDimensions();
+          } else if (el.type === 'capsule') {
+            el.start = scalePt(el.start);
+            el.end = scalePt(el.end);
+            if (this.maintainAspectRatio) {
+              el.radius *= s;
+            }
+            el.points = [el.start.slice(), el.end.slice()];
+            el.updateDimensions();
+          } else if (el.type === 'rectangle') {
+            el.start = scalePt(el.start);
+            el.end = scalePt(el.end);
+            el.updateDimensions();
+          } else if (el.type === 'arc') {
+            el.startPt = scalePt(el.startPt);
+            el.center = scalePt(el.center);
+            el.endPt = scalePt(el.endPt);
+            el.updateDimensions();
+          } else if (el.type === 'curve') {
+            el.controlPoints.forEach((p, idx) => {
+              el.controlPoints[idx] = scalePt(p);
+            });
+            el.points = el.controlPoints;
+            el.updateDimensions();
+          } else if (el.type === 'circle') {
+            el.points.forEach((p, idx) => {
+              el.points[idx] = scalePt(p);
+            });
+          } else if (el.type === 'object3d') {
+            const curPos = new THREE.Vector3(...el.position);
+            curPos.sub(pVec).multiplyScalar(s).add(pVec);
+            el.position = [curPos.x, curPos.y, curPos.z];
+            el.scale = [el.scale[0] * s, el.scale[1] * s, el.scale[2] * s];
+            el.updateDimensions();
+          }
         }
-      };
-
-      if (el.type === 'path') {
-        el.vertices.forEach(v => {
-          v.point = scalePt(v.point);
-        });
-        el.points = el.vertices.map(v => [...v.point]);
-        el.updateDimensions();
-      } else if (el.type === 'capsule') {
-        el.start = scalePt(el.start);
-        el.end = scalePt(el.end);
-        if (this.maintainAspectRatio) {
-          el.radius *= s;
-        }
-        el.points = [el.start.slice(), el.end.slice()];
-        el.updateDimensions();
-      } else if (el.type === 'rectangle') {
-        el.start = scalePt(el.start);
-        el.end = scalePt(el.end);
-        el.updateDimensions();
-      } else if (el.type === 'arc') {
-        el.startPt = scalePt(el.startPt);
-        el.center = scalePt(el.center);
-        el.endPt = scalePt(el.endPt);
-        el.updateDimensions();
-      } else if (el.type === 'curve') {
-        el.controlPoints.forEach((p, idx) => {
-          el.controlPoints[idx] = scalePt(p);
-        });
-        el.points = el.controlPoints;
-        el.updateDimensions();
-      } else if (el.type === 'circle') {
-        el.points.forEach((p, idx) => {
-          el.points[idx] = scalePt(p);
-        });
-      }
-    }
-
     
 
     
@@ -566,4 +567,24 @@ class ScaleElementCommand {
         }
       ];
     }
+
+  beginOnElement(target, pivotPt = null, refPt = null) {
+        if (!target) return false;
+        this.reset();
+        const pivot = pivotPt
+          ? pivotPt.slice()
+          : (target.position ? target.position.slice() : (target.center ? target.center.slice() : [0, 0, 0]));
+        const ref = refPt ? refPt.slice() : [pivot[0] + 0.6, pivot[1], pivot[2]];
+        this.selectedElement = target;
+        this.originalState = ElementOperations.backupState(target);
+        this.pivotPoint = pivot;
+        this.startReferencePoint = ref;
+        this.state = 2;
+
+        if (!this.makeCopy) {
+          ElementOperations.ghostOriginal(this.selectedElement);
+        }
+        this.base.setOrigin(this.pivotPoint.slice());
+        return true;
+      }
 }

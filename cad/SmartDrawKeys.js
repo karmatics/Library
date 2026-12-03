@@ -230,93 +230,92 @@ class SmartDrawKeys {
     }
 
   static registerElementCommands(kch, baseController) {
-      kch.addKeyCommand('delete', '', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
-              ElementOperations.deleteElement(
-                bc.activeCommand.getSelectedElement(),
-                bc.cadElements
-              );
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
-        }
-      });
+        kch.addKeyCommand('delete', '', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
+                ElementOperations.deleteElement(
+                  bc.activeCommand.getSelectedElement(),
+                  bc.cadElements
+                );
+              }
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
+          }
+        });
 
-      kch.addKeyCommand('d&ump info', '', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (bc?.activeCommand && typeof bc.activeCommand.dumpElementInfo === 'function') {
-              bc.activeCommand.dumpElementInfo();
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(bc?.activeCommand?.dumpElementInfo);
-        }
-      });
+        kch.addKeyCommand('d&ump info', '', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (bc?.activeCommand && typeof bc.activeCommand.dumpElementInfo === 'function') {
+                bc.activeCommand.dumpElementInfo();
+              }
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(bc?.activeCommand?.dumpElementInfo);
+          }
+        });
 
-      kch.addKeyCommand('spl&it', '', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
-              const selectedElement = bc.activeCommand.getSelectedElement();
-              if (selectedElement) {
-                const rightHalfElement = ElementOperations.bisectElement(selectedElement, 0);
-                if (rightHalfElement) {
-                  bc.view.scene.add(rightHalfElement.threejsObject);
-                  ElementOperations.deleteElement(selectedElement, bc.cadElements);
+        kch.addKeyCommand('spl&it', '', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
+                const selectedElement = bc.activeCommand.getSelectedElement();
+                if (selectedElement) {
+                  const rightHalfElement = ElementOperations.bisectElement(selectedElement, 0);
+                  if (rightHalfElement) {
+                    bc.view.scene.add(rightHalfElement.threejsObject);
+                    ElementOperations.deleteElement(selectedElement, bc.cadElements);
+                  }
                 }
               }
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
-        }
-      });
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
+          }
+        });
 
-      kch.addKeyCommand('x', 'wireframe', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
-              ElementOperations.wireframeElement(
-                bc.activeCommand.getSelectedElement(),
-                { showEdgesOnly: false, lineColor: 0xff0088, lineWidth: 4, preserveOriginal: false, opacity: 1.0 }
-              );
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
-        }
-      });
+        kch.addKeyCommand('&element', 'wireframe', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
+                ElementOperations.wireframeElement(
+                  bc.activeCommand.getSelectedElement(),
+                  { showEdgesOnly: false, lineColor: 0xff0088, lineWidth: 4, preserveOriginal: false, opacity: 1.0 }
+                );
+              }
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
+          }
+        });
 
-      kch.addKeyCommand('apply &materials', '', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
-              ElementOperations.applyMaterials(
-                bc.activeCommand.getSelectedElement(),
-                ElementOperations.materialSettings
-              );
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
-        }
-      });
-    }
-
+        kch.addKeyCommand('apply &materials', '', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (typeof ElementOperations !== 'undefined' && bc?.activeCommand && typeof bc.activeCommand.getSelectedElement === 'function') {
+                ElementOperations.applyMaterials(
+                  bc.activeCommand.getSelectedElement(),
+                  ElementOperations.materialSettings
+                );
+              }
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(typeof ElementOperations !== 'undefined' && bc?.activeCommand?.getSelectedElement);
+          }
+        });
+      }
   static registerViewCommands(kch, baseController) {
       kch.addKeyCommand(
         'view',
@@ -381,57 +380,56 @@ class SmartDrawKeys {
     }
 
   static registerFileCommands(kch, baseController) {
-      kch.addKeyCommand('write', '', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        if (type === 'command' && bc && typeof FileUtilities !== 'undefined') {
-          FileUtilities.saveToFile(bc.cadElements);
-          return 'Saved Drawing';
-        }
-        if (type === 'queryactive') return Boolean(typeof FileUtilities !== 'undefined');
-      });
+        kch.addKeyCommand('write', '', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          if (type === 'command' && bc && typeof FileUtilities !== 'undefined') {
+            FileUtilities.saveToFile(bc.cadElements);
+            return 'Saved Drawing';
+          }
+          if (type === 'queryactive') return Boolean(typeof FileUtilities !== 'undefined');
+        });
 
-      kch.addKeyCommand('read', '', '', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        if (type === 'command' && bc && typeof FileUtilities !== 'undefined') {
-          FileUtilities.loadFromFile(bc);
-          return 'Opened File Picker';
-        }
-        if (type === 'queryactive') return Boolean(typeof FileUtilities !== 'undefined');
-      });
+        kch.addKeyCommand('read', '', '', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          if (type === 'command' && bc && typeof FileUtilities !== 'undefined') {
+            FileUtilities.loadFromFile(bc);
+            return 'Opened File Picker';
+          }
+          if (type === 'queryactive') return Boolean(typeof FileUtilities !== 'undefined');
+        });
 
-      kch.addKeyCommand('x', 'l', 'Load GLB', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (bc && typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel) {
-              ModelLoader.loadGLBModel(bc.view.scene);
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel);
-        }
-      });
+        kch.addKeyCommand('&import', 'l', 'Load GLB', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (bc && typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel) {
+                ModelLoader.loadGLBModel(bc.view.scene);
+              }
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel);
+          }
+        });
 
-      kch.addKeyCommand('x', 'p', 'Load GLB (positioned)', function (type) {
-        const bc = baseController || BaseController.getActiveController();
-        switch (type) {
-          case 'command':
-            if (bc && typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel) {
-              ModelLoader.loadGLBModel(
-                bc.view.scene,
-                { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 1, z: 1 } },
-                true
-              );
-            }
-            return '';
-          case 'queryactive':
-            this.statusText = ' ';
-            return Boolean(typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel);
-        }
-      });
-    }
-
+        kch.addKeyCommand('&import', 'p', 'Load GLB (positioned)', function (type) {
+          const bc = baseController || BaseController.getActiveController();
+          switch (type) {
+            case 'command':
+              if (bc && typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel) {
+                ModelLoader.loadGLBModel(
+                  bc.view.scene,
+                  { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 1, z: 1 } },
+                  true
+                );
+              }
+              return '';
+            case 'queryactive':
+              this.statusText = ' ';
+              return Boolean(typeof ModelLoader !== 'undefined' && ModelLoader.loadGLBModel);
+          }
+        });
+      }
   static showHelpDialog(baseController, kchOverride = null) {
       const hostContainer =
         baseController?.domElement?.parentElement || document.body;

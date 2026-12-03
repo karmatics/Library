@@ -1,4 +1,4 @@
-class PopupBox {
+globalThis.PopupBox = class PopupBox {
   static okCancelBox = null;
 
   static _isCssApplied = false;
@@ -28,7 +28,6 @@ class PopupBox {
       t = 8;
     }
     elem.style.top = t + 'px';
-    var w = elem.offsetWidth;
     elem.style.transform = 'scale3d(1,1,1)';
 
     if (okCancelCb) {
@@ -67,15 +66,14 @@ class PopupBox {
   }
 
   static init() {
-    // Bypassing the _isCssApplied check here to FORCE your beautiful original CSS to overwrite my bad changes!
-    // Load Architects Daughter from Google Fonts
-        if (!document.querySelector('link[href*="Architects+Daughter"]')) {
-          const link = document.createElement('link');
-          link.rel = 'stylesheet';
-          link.href = 'https://fonts.googleapis.com/css2?family=Architects+Daughter&display=swap';
-          document.head.appendChild(link);
-        }
-        applyCss(
+    if (this._isCssApplied) return;
+    if (!document.querySelector('link[href*="Architects+Daughter"]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Architects+Daughter&display=swap';
+      document.head.appendChild(link);
+    }
+    applyCss(
       `
   @import url('https://fonts.googleapis.com/css2?family=Architects+Daughter&display=swap');
   .keyShortcutBox span {
@@ -148,9 +146,6 @@ class PopupBox {
       },
     });
   }
-
-
-  
-
-  
-}
+};
+if (typeof window !== 'undefined') window.PopupBox = globalThis.PopupBox;
+if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.PopupBox;

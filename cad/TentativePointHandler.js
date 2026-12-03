@@ -7,134 +7,124 @@ class TentativePointHandler {
   }
 
   static handleTentativePoint(controller, event) {
-      this.initStatics();
-      const canvas = controller.domElement;
-      const canvasRect = canvas.getBoundingClientRect();
-      if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+        this.initStatics();
+        const canvas = controller.domElement;
+        const canvasRect = canvas.getBoundingClientRect();
+        if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
-      const mouse = new THREE.Vector2(
-        ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
-        -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
-      );
-
-      const camera = controller.view.camera;
-      const raycaster = new THREE.Raycaster();
-      raycaster.params.Line.threshold = 0.2;
-      raycaster.setFromCamera(mouse, camera);
-
-      // 1. Standard Raycast against candidate objects (including loaded GLB models)
-      const candidateObjects = this._getSnappableThreeObjects(controller);
-      const intersections = raycaster.intersectObjects(candidateObjects, true);
-
-      let ownerElement = null;
-      let hitIntersection = null;
-
-      if (intersections.length > 0) {
-        hitIntersection = intersections[0];
-        const hitObject = hitIntersection.object;
-        ownerElement = this._findOwnerElement(controller, hitObject);
-
-        // Handle loaded 3D model meshes that are not internal cadElements
-        if (!ownerElement && hitObject && hitObject.isMesh) {
-          ownerElement = {
-            threejsObject: hitObject,
-            isExternalModel: true,
-            type: 'mesh',
-            points: []
-          };
-        }
-      }
-
-      // 2. Fallback: Screen-Space Wireframe Thick Pick
-      if (!ownerElement) {
-        ownerElement = this._findClosestElementByScreenSegments(
-          controller,
-          event.clientX,
-          event.clientY,
-          10
+        const mouse = new THREE.Vector2(
+          ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
+          -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
         );
-      }
 
-      // 3. Resolve Snap Point and Surface Normal
-      let snapPoint = null;
-      let surfaceNormal = null;
+        const camera = controller.view.camera;
+        const raycaster = new THREE.Raycaster();
+        raycaster.params.Line.threshold = 0.2;
+        raycaster.setFromCamera(mouse, camera);
 
-      if (ownerElement) {
-        this._updateHighlighting(controller, ownerElement, 0x00ffff);
+        const candidateObjects = this._getSnappableThreeObjects(controller);
+        const intersections = raycaster.intersectObjects(candidateObjects, true);
 
-        // Check if we hit an external 3D mesh (such as an imported GLB model)
-        if (ownerElement.isExternalModel && hitIntersection && hitIntersection.face) {
-          const hitMesh = hitIntersection.object;
-          const geom = hitMesh.geometry;
+        let ownerElement = null;
+        let hitIntersection = null;
 
-          // Transform face normal into 3D world space
-          const worldNormal = hitIntersection.face.normal.clone()
-            .transformDirection(hitMesh.matrixWorld)
-            .normalize();
-          surfaceNormal = [worldNormal.x, worldNormal.y, worldNormal.z];
+        if (intersections.length > 0) {
+          hitIntersection = intersections[0];
+          const hitObject = hitIntersection.object;
+          ownerElement = this._findOwnerElement(controller, hitObject);
 
-          // Evaluate triangle vertex proximity for magnetic vertex latching
-          if (geom && geom.attributes && geom.attributes.position) {
-            const pos = geom.attributes.position;
-            const vA = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.a).applyMatrix4(hitMesh.matrixWorld);
-            const vB = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.b).applyMatrix4(hitMesh.matrixWorld);
-            const vC = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.c).applyMatrix4(hitMesh.matrixWorld);
+          if (!ownerElement && hitObject && hitObject.isMesh) {
+            ownerElement = {
+              threejsObject: hitObject,
+              isExternalModel: true,
+              type: 'mesh',
+              points: []
+            };
+          }
+        }
 
-            const dA = vA.distanceTo(hitIntersection.point);
-            const dB = vB.distanceTo(hitIntersection.point);
-            const dC = vC.distanceTo(hitIntersection.point);
+        if (!ownerElement) {
+          ownerElement = this._findClosestElementByScreenSegments(
+            controller,
+            event.clientX,
+            event.clientY,
+            10
+          );
+        }
 
-            const snapThreshold = 0.25 * (controller.accuDraw?.options?.size || 1.0);
+        let snapPoint = null;
+        let surfaceNormal = null;
 
-            if (dA < snapThreshold && dA <= dB && dA <= dC) {
-              snapPoint = [vA.x, vA.y, vA.z];
-            } else if (dB < snapThreshold && dB <= dA && dB <= dC) {
-              snapPoint = [vB.x, vB.y, vB.z];
-            } else if (dC < snapThreshold && dC <= dA && dC <= dB) {
-              snapPoint = [vC.x, vC.y, vC.z];
+        if (ownerElement) {
+          this._updateHighlighting(controller, ownerElement, 0x00ffff);
+
+          if ((ownerElement.isExternalModel || ownerElement.type === 'object3d') && hitIntersection && hitIntersection.face) {
+            const hitMesh = hitIntersection.object;
+            const geom = hitMesh.geometry;
+
+            const worldNormal = hitIntersection.face.normal.clone()
+              .transformDirection(hitMesh.matrixWorld)
+              .normalize();
+            surfaceNormal = [worldNormal.x, worldNormal.y, worldNormal.z];
+
+            if (geom && geom.attributes && geom.attributes.position) {
+              const pos = geom.attributes.position;
+              const vA = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.a).applyMatrix4(hitMesh.matrixWorld);
+              const vB = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.b).applyMatrix4(hitMesh.matrixWorld);
+              const vC = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.c).applyMatrix4(hitMesh.matrixWorld);
+
+              const dA = vA.distanceTo(hitIntersection.point);
+              const dB = vB.distanceTo(hitIntersection.point);
+              const dC = vC.distanceTo(hitIntersection.point);
+
+              const snapThreshold = 0.25 * (controller.accuDraw?.options?.size || 1.0);
+
+              if (dA < snapThreshold && dA <= dB && dA <= dC) {
+                snapPoint = [vA.x, vA.y, vA.z];
+              } else if (dB < snapThreshold && dB <= dA && dB <= dC) {
+                snapPoint = [vB.x, vB.y, vB.z];
+              } else if (dC < snapThreshold && dC <= dA && dC <= dB) {
+                snapPoint = [vC.x, vC.y, vC.z];
+              } else {
+                snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
+              }
             } else {
-              // Snap cleanly to the exact surface intersection point
               snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
             }
           } else {
-            snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
-          }
-        } else {
-          // Standard CAD Element vertex snap
-          const result = this._findClosestVertexScreenSpace(
-            controller,
-            ownerElement,
-            event.clientX,
-            event.clientY
-          );
+            const result = this._findClosestVertexScreenSpace(
+              controller,
+              ownerElement,
+              event.clientX,
+              event.clientY
+            );
 
-          if (result) {
-            snapPoint = result.point;
-          } else if (hitIntersection) {
-            snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
-            if (hitIntersection.face) {
-              const worldNorm = hitIntersection.face.normal.clone()
-                .transformDirection(hitIntersection.object.matrixWorld)
-                .normalize();
-              surfaceNormal = [worldNorm.x, worldNorm.y, worldNorm.z];
+            if (result) {
+              snapPoint = result.point;
+            } else if (hitIntersection) {
+              snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
+              if (hitIntersection.face) {
+                const worldNorm = hitIntersection.face.normal.clone()
+                  .transformDirection(hitIntersection.object.matrixWorld)
+                  .normalize();
+                surfaceNormal = [worldNorm.x, worldNorm.y, worldNorm.z];
+              }
             }
           }
         }
-      }
 
-      // 4. Apply State & Surface Normal Anchor
-      if (ownerElement && snapPoint) {
-        controller._tentativeOriginalPoint = snapPoint;
-        controller._tentativeNormal = surfaceNormal;
-      } else {
-        this._updateHighlighting(controller, null);
-        controller._tentativeOriginalPoint = null;
-        controller._tentativeNormal = null;
-      }
+        if (ownerElement && snapPoint) {
+          controller._tentativeOriginalPoint = snapPoint;
+          controller._tentativeNormal = surfaceNormal;
+        } else {
+          this._updateHighlighting(controller, null);
+          controller._tentativeOriginalPoint = null;
+          controller._tentativeNormal = null;
+        }
 
-      this._updateTentativeMarker(controller, controller._tentativeOriginalPoint);
-      controller.refreshMousePosition();
-    }
+        this._updateTentativeMarker(controller, controller._tentativeOriginalPoint);
+        controller.refreshMousePosition();
+      }
   // NEW: Helper to find elements by checking distance to their line segments in 2D
 
   static _collectCandidateObjects(controller) {
