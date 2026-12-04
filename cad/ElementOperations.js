@@ -404,27 +404,29 @@ class ElementOperations {
       }
 
   static ghostOriginal(el) {
-        if (!el || !el.threejsObject) return;
-        el.threejsObject.traverse(child => {
-          if (child.material) {
-            if (!child.userData.originalMaterial) {
-              child.userData.originalMaterial = child.material;
-            }
-            const cloneOne = (m) => {
-              if (!m || typeof m.clone !== 'function') return m;
-              const c = m.clone();
-              c.transparent = true;
-              c.opacity = 0.25;
-              if (c.color) c.color.setHex(0x888888);
-              return c;
-            };
-            child.material = Array.isArray(child.material)
-              ? child.material.map(cloneOne)
-              : cloneOne(child.material);
+          if (!el || !el.threejsObject) return;
+          if (typeof HighlightUtilities !== 'undefined') {
+            HighlightUtilities.removeHighlight(el);
           }
-        });
-      }
-
+          el.threejsObject.traverse(child => {
+            if (child.material) {
+              if (!child.userData.originalMaterial) {
+                child.userData.originalMaterial = child.material;
+              }
+              const cloneOne = (m) => {
+                if (!m || typeof m.clone !== 'function') return m;
+                const c = m.clone();
+                c.transparent = true;
+                c.opacity = 0.25;
+                if (c.color) c.color.setHex(0x888888);
+                return c;
+              };
+              child.material = Array.isArray(child.material)
+                ? child.material.map(cloneOne)
+                : cloneOne(child.material);
+            }
+          });
+        }
   static restoreOriginal(el) {
         if (!el || !el.threejsObject) return;
         el.threejsObject.traverse(child => {
@@ -456,48 +458,58 @@ class ElementOperations {
           }
         });
       }
+
   static handleHover(controller, data) {
-      const event = data.event;
-      if (!event) return null;
+        const event = data.event;
+        if (!event) return null;
 
-      const canvasRect = controller.domElement.getBoundingClientRect();
-      if (canvasRect.width <= 0 || canvasRect.height <= 0) return null;
+        const canvasRect = controller.domElement.getBoundingClientRect();
+        if (canvasRect.width <= 0 || canvasRect.height <= 0) return null;
 
-      const mouse = new THREE.Vector2(
-        ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
-        -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
-      );
+        const mouse = new THREE.Vector2(
+          ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
+          -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
+        );
 
-      const camera = controller.view.camera;
-      const raycaster = new THREE.Raycaster();
-      raycaster.params.Line.threshold = 0.15;
-      raycaster.setFromCamera(mouse, camera);
+        const camera = controller.view.camera;
+        const raycaster = new THREE.Raycaster();
+        raycaster.params.Line.threshold = 0.15;
+        raycaster.setFromCamera(mouse, camera);
 
-      const candidates = [];
-      controller.cadElements.forEach((el) => {
-        if (el.threejsObject && el.threejsObject.visible) {
-          candidates.push(el.threejsObject);
-        }
-      });
-
-      const intersections = raycaster.intersectObjects(candidates, true);
-      let pickedElement = null;
-
-      if (intersections.length > 0) {
-        const hitObj = intersections[0].object;
-        pickedElement = controller.cadElements.find(el => {
-          let matches = false;
-          if (el.threejsObject) {
-            el.threejsObject.traverse(child => {
-              if (child === hitObj) matches = true;
-            });
+        const candidates = [];
+        controller.cadElements.forEach((el) => {
+          if (el.threejsObject && el.threejsObject.visible && !el.isTemporary) {
+            candidates.push(el.threejsObject);
           }
-          return matches;
         });
-      }
-      return pickedElement;
-    }
 
+        const intersections = raycaster.intersectObjects(candidates, true).filter((hit) => {
+          let cur = hit.object;
+          while (cur) {
+            if (!cur.visible) return false;
+            if (cur.userData?.isPickable === false || cur.userData?.isWireCage || cur.userData?.isInspectorOverlay || cur.userData?.isInspectorHelper || cur.userData?.isCompassPart) {
+              return false;
+            }
+            cur = cur.parent;
+          }
+          return true;
+        });
+        let pickedElement = null;
+
+        if (intersections.length > 0) {
+          const hitObj = intersections[0].object;
+          pickedElement = controller.cadElements.find(el => {
+            let matches = false;
+            if (el.threejsObject) {
+              el.threejsObject.traverse(child => {
+                if (child === hitObj) matches = true;
+              });
+            }
+            return matches;
+          });
+        }
+        return pickedElement;
+      }
   static rebuildPermanentVisual(controller, el) {
         if (el.type === 'object3d') {
           if (typeof el.updateDimensions === 'function') el.updateDimensions();

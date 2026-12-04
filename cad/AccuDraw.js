@@ -2,77 +2,80 @@
 class AccuDraw {
 
   constructor(threeDView, options = {}) {
-      this.threeDView = threeDView;
-      this.options = Object.assign(
-        {
-          squircleAmount: 0.5,
-          center: [0, 0, 0],
-          rotationMatrix: [
-            [1, 0, 0],
-            [0, 1, 0],
-            [0, 0, 1],
-          ],
-          color: 0x88ccff,
-          outlineThickness: 2,
-          opacity: 0.5,
-          size: 1,
-          depthTest: true,
-          mode: 'arc',
-          cameraOffset: 0.01,
-          showUi: true, // Configurable toggle to allow isolated views without spawning floating DOM HUD
-        },
-        options
-      );
+        this.threeDView = threeDView;
+        this.options = Object.assign(
+          {
+            squircleAmount: 0.5,
+            center: [0, 0, 0],
+            rotationMatrix: [
+              [1, 0, 0],
+              [0, 1, 0],
+              [0, 0, 1],
+            ],
+            color: 0x88ccff,
+            outlineThickness: 2,
+            opacity: 0.5,
+            size: 1,
+            depthTest: true,
+            mode: 'arc',
+            cameraOffset: 0.01,
+            showUi: true,
+            showFreeCursor: false,
+            autoScaleWithCamera: true,
+          },
+          options
+        );
 
-      this.baseController = options.baseController || null;
+        this.baseController = options.baseController || null;
+        this._cursorVisible = false;
+        this._miniJackBaseSize = this.options.size || 1;
 
-      this.group = new THREE.Group();
-      this.group.userData.isPickable = false;
+        this.group = new THREE.Group();
+        this.group.userData.isPickable = false;
 
-      this.marker3D = new Squircle3D(this.threeDView, this.options);
-      this.marker3D.getObject3D().userData.isPickable = false;
-      this.group.add(this.marker3D.getObject3D());
+        this.marker3D = new Squircle3D(this.threeDView, this.options);
+        this.marker3D.getObject3D().userData.isPickable = false;
+        this.group.add(this.marker3D.getObject3D());
 
-      this.axisTicks = { x: [], y: [] };
+        this.axisTicks = { x: [], y: [] };
 
-      this._createDecorations();
-      this.isAnimating = 0;
+        this._createDecorations();
+        this.isAnimating = 0;
 
-      // Index Line (The white constraint line)
-      const lineGeometry = new LineGeometry();
-      lineGeometry.setPositions([0, 0, 0, 0, 0, 0]);
+        // Index Line (The white constraint line)
+        const lineGeometry = new LineGeometry();
+        lineGeometry.setPositions([0, 0, 0, 0, 0, 0]);
 
-      const lineMaterial = new LineMaterial({
-        color: 0xffffff,
-        linewidth: 4,
-        resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
-        depthTest: false,
-        depthWrite: false,
-        dashed: false,
-        transparent: true,
-        opacity: 1.0,
-      });
+        const lineMaterial = new LineMaterial({
+          color: 0xffffff,
+          linewidth: 4,
+          resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
+          depthTest: false,
+          depthWrite: false,
+          dashed: false,
+          transparent: true,
+          opacity: 1.0,
+        });
 
-      this.indexIndicator = new Line2(lineGeometry, lineMaterial);
-      this.indexIndicator.userData.isPickable = false;
-      this.indexIndicator.visible = false;
-      this.indexIndicator.renderOrder = 99999;
+        this.indexIndicator = new Line2(lineGeometry, lineMaterial);
+        this.indexIndicator.userData.isPickable = false;
+        this.indexIndicator.visible = false;
+        this.indexIndicator.renderOrder = 99999;
 
-      this.group.add(this.indexIndicator);
+        this.group.add(this.indexIndicator);
 
-      // Projected Marker (The Mini-Jack)
-      this.projectedMarker = this._createMiniJack();
-      this.projectedMarker.visible = false;
-      this.threeDView.scene.add(this.projectedMarker);
+        // Projected Marker (The Mini-Jack, shown only on active constraints/snaps)
+        this.projectedMarker = this._createMiniJack();
+        this.projectedMarker.visible = false;
+        this.threeDView.scene.add(this.projectedMarker);
 
-      // Only instantiate floating DOM inputs if UI is requested
-      if (this.options.showUi !== false) {
-        this.ui = new AccuDrawUi(this);
-      } else {
-        this.ui = null;
-      }
-  }
-
+        // Only instantiate floating DOM inputs if UI is requested
+        if (this.options.showUi !== false) {
+          this.ui = new AccuDrawUi(this);
+        } else {
+          this.ui = null;
+        }
+    }
   _createDecorations() {
       if (this.decorationsGroup) {
         this.group.remove(this.decorationsGroup);
@@ -577,110 +580,115 @@ class AccuDraw {
     }
 
   _updateIndexLineGeometry() {
-      if (!this.currentIndexTarget || this._cursorVisible === false) {
-        this.indexIndicator.visible = false;
-        this.projectedMarker.visible = false;
-        return;
-      }
-
-      const { world, local, axis, isConstrained, isPulledAway, isTentative } = this.currentIndexTarget;
-      const contrastCol = this.getContrastColor ? this.getContrastColor() : 0xffffff;
-
-      // Show live 3D crosshair at constrainedPoint: compact cyan when free, bold contrast Mini-Jack when constrained/snapped
-      this.projectedMarker.visible = true;
-      this.projectedMarker.position.copy(world);
-      const activeConstraint = Boolean(isPulledAway || isConstrained || isTentative || axis);
-      const markerScale = activeConstraint ? 1.2 : 0.72;
-      this.projectedMarker.scale.set(markerScale, markerScale, markerScale);
-      const markerColor = activeConstraint ? contrastCol : 0x00f2fe;
-      this.projectedMarker.traverse((child) => {
-        if (child.material && child.material.color) {
-          child.material.color.setHex(markerColor);
+        if (!this.currentIndexTarget || this._cursorVisible === false || !this.group?.visible) {
+          this.indexIndicator.visible = false;
+          this.projectedMarker.visible = false;
+          return;
         }
-      });
 
-      if (!axis || axis === 'xy') {
-        this.indexIndicator.visible = false;
-        return;
-      }
+        const { world, local, axis, isConstrained, isPulledAway, isTentative } = this.currentIndexTarget;
+        const contrastCol = this.getContrastColor ? this.getContrastColor() : 0xffffff;
+        const activeConstraint = Boolean(isPulledAway || isConstrained || isTentative || axis);
 
-      this.indexIndicator.visible = true;
-      if (this.indexIndicator.material && this.indexIndicator.material.color) {
-        this.indexIndicator.material.color.setHex(contrastCol);
-      }
-
-      const val = axis === 'x' ? local.x : local.y;
-      const sign = val >= 0 ? 1 : -1;
-      const zHeight = local.z;
-
-      const startLocal = new THREE.Vector3(0, 0, zHeight);
-      const endLocal = new THREE.Vector3(0, 0, zHeight);
-
-      if (axis === 'x') {
-        endLocal.x = local.x;
-        endLocal.y = 0;
-      } else {
-        endLocal.x = 0;
-        endLocal.y = local.y;
-      }
-
-      const tickIndex = sign === 1 ? 0 : 1;
-      const tickObj = this.axisTicks[axis]
-        ? this.axisTicks[axis][tickIndex]
-        : null;
-
-      if (tickObj) {
-        const tickPos = tickObj.position;
-        const halfLen = this.tickDims.length / 2;
-        const sphereR = this.tickDims.sphereRadius;
-        const centerDist =
-          axis === 'x' ? Math.abs(tickPos.x) : Math.abs(tickPos.y);
-        const innerBound = centerDist - halfLen - sphereR;
-        const outerBound = centerDist + halfLen + sphereR;
-        const cursorDist = Math.abs(val);
-        const gap = this.tickDims.length * 0.5;
-
-        if (cursorDist < innerBound) {
-          // Inside ticks: draw from origin to cursor
+        // Only render the 6-pointed Mini-Jack when constrained/snapped/indexed (or explicitly requested)
+        if (activeConstraint || this.options.showFreeCursor) {
+          this.projectedMarker.visible = true;
+          this.projectedMarker.position.copy(world);
+          const sizeRatio = (this.options.size || 1) / (this._miniJackBaseSize || 1);
+          const markerScale = (activeConstraint ? 1.15 : 0.72) * sizeRatio;
+          this.projectedMarker.scale.set(markerScale, markerScale, markerScale);
+          const markerColor = activeConstraint ? contrastCol : 0x00f2fe;
+          this.projectedMarker.traverse((child) => {
+            if (child.material && child.material.color) {
+              child.material.color.setHex(markerColor);
+            }
+          });
         } else {
-          const startDist = outerBound + gap;
-          if (cursorDist > startDist) {
-            if (axis === 'x') startLocal.x = sign * startDist;
-            else startLocal.y = sign * startDist;
+          this.projectedMarker.visible = false;
+        }
+
+        if (!axis || axis === 'xy') {
+          this.indexIndicator.visible = false;
+          return;
+        }
+
+        this.indexIndicator.visible = true;
+        if (this.indexIndicator.material && this.indexIndicator.material.color) {
+          this.indexIndicator.material.color.setHex(contrastCol);
+        }
+
+        const val = axis === 'x' ? local.x : local.y;
+        const sign = val >= 0 ? 1 : -1;
+        const zHeight = local.z;
+
+        const startLocal = new THREE.Vector3(0, 0, zHeight);
+        const endLocal = new THREE.Vector3(0, 0, zHeight);
+
+        if (axis === 'x') {
+          endLocal.x = local.x;
+          endLocal.y = 0;
+        } else {
+          endLocal.x = 0;
+          endLocal.y = local.y;
+        }
+
+        const tickIndex = sign === 1 ? 0 : 1;
+        const tickObj = this.axisTicks[axis]
+          ? this.axisTicks[axis][tickIndex]
+          : null;
+
+        if (tickObj) {
+          const tickPos = tickObj.position;
+          const halfLen = this.tickDims.length / 2;
+          const sphereR = this.tickDims.sphereRadius;
+          const centerDist =
+            axis === 'x' ? Math.abs(tickPos.x) : Math.abs(tickPos.y);
+          const innerBound = centerDist - halfLen - sphereR;
+          const outerBound = centerDist + halfLen + sphereR;
+          const cursorDist = Math.abs(val);
+          const gap = this.tickDims.length * 0.5;
+
+          if (cursorDist < innerBound) {
+            // Inside ticks: draw from origin to cursor
           } else {
-            if (cursorDist > innerBound) {
-              this.indexIndicator.visible = false;
+            const startDist = outerBound + gap;
+            if (cursorDist > startDist) {
+              if (axis === 'x') startLocal.x = sign * startDist;
+              else startLocal.y = sign * startDist;
+            } else {
+              if (cursorDist > innerBound) {
+                this.indexIndicator.visible = false;
+              }
             }
           }
         }
-      }
 
-      if (this.indexIndicator.visible) {
-        const T = this._computeTransformMatrix();
-        const startWorld = startLocal.clone().applyMatrix4(T);
-        const endWorld = endLocal.applyMatrix4(T);
+        if (this.indexIndicator.visible) {
+          const T = this._computeTransformMatrix();
+          const startWorld = startLocal.clone().applyMatrix4(T);
+          const endWorld = endLocal.applyMatrix4(T);
 
-        const positions = [
-          startWorld.x,
-          startWorld.y,
-          startWorld.z,
-          endWorld.x,
-          endWorld.y,
-          endWorld.z,
-        ];
-        this.indexIndicator.geometry.setPositions(positions);
+          const positions = [
+            startWorld.x,
+            startWorld.y,
+            startWorld.z,
+            endWorld.x,
+            endWorld.y,
+            endWorld.z,
+          ];
+          this.indexIndicator.geometry.setPositions(positions);
 
-        if (this.threeDView && this.threeDView.renderer) {
-          const canvas = this.threeDView.renderer.domElement;
-          this.indexIndicator.material.resolution.set(
-            canvas.clientWidth,
-            canvas.clientHeight
-          );
+          if (this.threeDView && this.threeDView.renderer) {
+            const canvas = this.threeDView.renderer.domElement;
+            this.indexIndicator.material.resolution.set(
+              canvas.clientWidth,
+              canvas.clientHeight
+            );
+          }
+
+          this.indexIndicator.renderOrder = 99999;
         }
-
-        this.indexIndicator.renderOrder = 99999;
       }
-    }
   setAxisAnimation(axis) {
     if (this.activeAnimationAxis === axis) return;
 
@@ -813,6 +821,21 @@ class AccuDraw {
         this._updateIndexLineGeometry();
       }
     }
+
+  syncScaleToView(cameraOverride = null) {
+        if (this.options.autoScaleWithCamera === false) return this.options.size;
+        const cam = cameraOverride || this.threeDView?.camera;
+        if (!cam || !Array.isArray(this.options.center)) return this.options.size;
+        const c = this.options.center;
+        const dist = Math.hypot(cam.position.x - c[0], cam.position.y - c[1], cam.position.z - c[2]);
+        if (!Number.isFinite(dist) || dist <= 0) return this.options.size;
+        const desired = Math.max(0.12, Math.min(1.4, dist * 0.14));
+        const cur = this.options.size || 1;
+        if (Math.abs(desired - cur) / Math.max(0.05, cur) > 0.10) {
+          this.update({ size: desired });
+        }
+        return this.options.size;
+      }
 }
 if (typeof window !== 'undefined') window.AccuDraw = AccuDraw;
 globalThis.AccuDraw = AccuDraw;

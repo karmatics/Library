@@ -7,124 +7,160 @@ class TentativePointHandler {
   }
 
   static handleTentativePoint(controller, event) {
-        this.initStatics();
-        const canvas = controller.domElement;
-        const canvasRect = canvas.getBoundingClientRect();
-        if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+          this.initStatics();
+          const canvas = controller.domElement;
+          const canvasRect = canvas.getBoundingClientRect();
+          if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
-        const mouse = new THREE.Vector2(
-          ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
-          -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
-        );
-
-        const camera = controller.view.camera;
-        const raycaster = new THREE.Raycaster();
-        raycaster.params.Line.threshold = 0.2;
-        raycaster.setFromCamera(mouse, camera);
-
-        const candidateObjects = this._getSnappableThreeObjects(controller);
-        const intersections = raycaster.intersectObjects(candidateObjects, true);
-
-        let ownerElement = null;
-        let hitIntersection = null;
-
-        if (intersections.length > 0) {
-          hitIntersection = intersections[0];
-          const hitObject = hitIntersection.object;
-          ownerElement = this._findOwnerElement(controller, hitObject);
-
-          if (!ownerElement && hitObject && hitObject.isMesh) {
-            ownerElement = {
-              threejsObject: hitObject,
-              isExternalModel: true,
-              type: 'mesh',
-              points: []
-            };
-          }
-        }
-
-        if (!ownerElement) {
-          ownerElement = this._findClosestElementByScreenSegments(
-            controller,
-            event.clientX,
-            event.clientY,
-            10
+          const mouse = new THREE.Vector2(
+            ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
+            -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
           );
-        }
 
-        let snapPoint = null;
-        let surfaceNormal = null;
+          const camera = controller.view.camera;
+          const raycaster = new THREE.Raycaster();
+          raycaster.params.Line.threshold = 0.2;
+          raycaster.setFromCamera(mouse, camera);
 
-        if (ownerElement) {
-          this._updateHighlighting(controller, ownerElement, 0x00ffff);
+          const candidateObjects = this._getSnappableThreeObjects(controller);
+          const intersections = raycaster.intersectObjects(candidateObjects, true).filter((hit) => {
+            let cur = hit.object;
+            while (cur) {
+              if (!cur.visible) return false;
+              if (cur.userData?.isPickable === false || cur.userData?.isWireCage || cur.userData?.isInspectorOverlay || cur.userData?.isInspectorHelper || cur.userData?.isCompassPart) {
+                return false;
+              }
+              cur = cur.parent;
+            }
+            return true;
+          });
 
-          if ((ownerElement.isExternalModel || ownerElement.type === 'object3d') && hitIntersection && hitIntersection.face) {
-            const hitMesh = hitIntersection.object;
-            const geom = hitMesh.geometry;
+          let ownerElement = null;
+          let hitIntersection = null;
 
-            const worldNormal = hitIntersection.face.normal.clone()
-              .transformDirection(hitMesh.matrixWorld)
-              .normalize();
-            surfaceNormal = [worldNormal.x, worldNormal.y, worldNormal.z];
+          if (intersections.length > 0) {
+            hitIntersection = intersections[0];
+            const hitObject = hitIntersection.object;
+            ownerElement = this._findOwnerElement(controller, hitObject);
 
-            if (geom && geom.attributes && geom.attributes.position) {
-              const pos = geom.attributes.position;
-              const vA = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.a).applyMatrix4(hitMesh.matrixWorld);
-              const vB = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.b).applyMatrix4(hitMesh.matrixWorld);
-              const vC = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.c).applyMatrix4(hitMesh.matrixWorld);
+            if (!ownerElement && hitObject && hitObject.isMesh) {
+              ownerElement = {
+                threejsObject: hitObject,
+                isExternalModel: true,
+                type: 'mesh',
+                points: []
+              };
+            }
+          }
 
-              const dA = vA.distanceTo(hitIntersection.point);
-              const dB = vB.distanceTo(hitIntersection.point);
-              const dC = vC.distanceTo(hitIntersection.point);
+          if (!ownerElement) {
+            ownerElement = this._findClosestElementByScreenSegments(
+              controller,
+              event.clientX,
+              event.clientY,
+              10
+            );
+          }
 
-              const snapThreshold = 0.25 * (controller.accuDraw?.options?.size || 1.0);
+          let snapPoint = null;
+          let surfaceNormal = null;
+          let snapLabel = null;
 
-              if (dA < snapThreshold && dA <= dB && dA <= dC) {
-                snapPoint = [vA.x, vA.y, vA.z];
-              } else if (dB < snapThreshold && dB <= dA && dB <= dC) {
-                snapPoint = [vB.x, vB.y, vB.z];
-              } else if (dC < snapThreshold && dC <= dA && dC <= dB) {
-                snapPoint = [vC.x, vC.y, vC.z];
+          if (ownerElement) {
+            this._updateHighlighting(controller, ownerElement, 0x00ffff);
+
+            if ((ownerElement.isExternalModel || ownerElement.type === 'object3d') && hitIntersection) {
+              const hitMesh = hitIntersection.object;
+
+              if (hitIntersection.face) {
+                const worldNormal = hitIntersection.face.normal.clone()
+                  .transformDirection(hitMesh.matrixWorld)
+                  .normalize();
+                surfaceNormal = [worldNormal.x, worldNormal.y, worldNormal.z];
+              }
+
+              // 1. Prefer key landmark snap points (Human joints, Gear hubs/centers) within screen-space tolerance
+              const landmarks = this._collectObject3DSnapPoints(ownerElement, hitMesh);
+              let bestLandmark = null;
+              let bestScreenDist2 = 34 * 34;
+              const proj = new THREE.Vector3();
+
+              for (const lm of landmarks) {
+                proj.set(lm.point[0], lm.point[1], lm.point[2]).project(camera);
+                if (proj.z < -1 || proj.z > 1) continue;
+                const sx = (proj.x * 0.5 + 0.5) * canvasRect.width + canvasRect.left;
+                const sy = (1 - (proj.y * 0.5 + 0.5)) * canvasRect.height + canvasRect.top;
+                const dx = sx - event.clientX;
+                const dy = sy - event.clientY;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < bestScreenDist2) {
+                  bestScreenDist2 = d2;
+                  bestLandmark = lm;
+                }
+              }
+
+              if (bestLandmark) {
+                snapPoint = bestLandmark.point.slice();
+                snapLabel = bestLandmark.label;
+              } else if (hitIntersection.face && hitMesh.geometry?.attributes?.position) {
+                const pos = hitMesh.geometry.attributes.position;
+                const vA = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.a).applyMatrix4(hitMesh.matrixWorld);
+                const vB = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.b).applyMatrix4(hitMesh.matrixWorld);
+                const vC = new THREE.Vector3().fromBufferAttribute(pos, hitIntersection.face.c).applyMatrix4(hitMesh.matrixWorld);
+
+                const dA = vA.distanceTo(hitIntersection.point);
+                const dB = vB.distanceTo(hitIntersection.point);
+                const dC = vC.distanceTo(hitIntersection.point);
+
+                const snapThreshold = 0.08 * (controller.accuDraw?.options?.size || 1.0);
+
+                if (dA < snapThreshold && dA <= dB && dA <= dC) {
+                  snapPoint = [vA.x, vA.y, vA.z];
+                } else if (dB < snapThreshold && dB <= dA && dB <= dC) {
+                  snapPoint = [vB.x, vB.y, vB.z];
+                } else if (dC < snapThreshold && dC <= dA && dC <= dB) {
+                  snapPoint = [vC.x, vC.y, vC.z];
+                } else {
+                  snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
+                }
               } else {
                 snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
               }
             } else {
-              snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
-            }
-          } else {
-            const result = this._findClosestVertexScreenSpace(
-              controller,
-              ownerElement,
-              event.clientX,
-              event.clientY
-            );
+              const result = this._findClosestVertexScreenSpace(
+                controller,
+                ownerElement,
+                event.clientX,
+                event.clientY
+              );
 
-            if (result) {
-              snapPoint = result.point;
-            } else if (hitIntersection) {
-              snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
-              if (hitIntersection.face) {
-                const worldNorm = hitIntersection.face.normal.clone()
-                  .transformDirection(hitIntersection.object.matrixWorld)
-                  .normalize();
-                surfaceNormal = [worldNorm.x, worldNorm.y, worldNorm.z];
+              if (result) {
+                snapPoint = result.point;
+              } else if (hitIntersection) {
+                snapPoint = [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z];
+                if (hitIntersection.face) {
+                  const worldNorm = hitIntersection.face.normal.clone()
+                    .transformDirection(hitIntersection.object.matrixWorld)
+                    .normalize();
+                  surfaceNormal = [worldNorm.x, worldNorm.y, worldNorm.z];
+                }
               }
             }
           }
-        }
 
-        if (ownerElement && snapPoint) {
-          controller._tentativeOriginalPoint = snapPoint;
-          controller._tentativeNormal = surfaceNormal;
-        } else {
-          this._updateHighlighting(controller, null);
-          controller._tentativeOriginalPoint = null;
-          controller._tentativeNormal = null;
-        }
+          if (ownerElement && snapPoint) {
+            controller._tentativeOriginalPoint = snapPoint;
+            controller._tentativeNormal = surfaceNormal;
+            if (snapLabel) this._showSnapBadge(controller, snapLabel);
+          } else {
+            this._updateHighlighting(controller, null);
+            controller._tentativeOriginalPoint = null;
+            controller._tentativeNormal = null;
+          }
 
-        this._updateTentativeMarker(controller, controller._tentativeOriginalPoint);
-        controller.refreshMousePosition();
-      }
+          this._updateTentativeMarker(controller, controller._tentativeOriginalPoint);
+          controller.refreshMousePosition();
+        }
   // NEW: Helper to find elements by checking distance to their line segments in 2D
 
   static _collectCandidateObjects(controller) {
@@ -925,6 +961,82 @@ class TentativePointHandler {
       return bestElement;
     }
 
+  static _collectObject3DSnapPoints(ownerElement, hitObject) {
+          const pts = [];
+          if (ownerElement?.controllerRef && typeof ownerElement.controllerRef.getSnapPoints === 'function') {
+            const custom = ownerElement.controllerRef.getSnapPoints();
+            if (Array.isArray(custom)) {
+              custom.forEach((sp) => {
+                if (sp && Array.isArray(sp.point)) pts.push(sp);
+              });
+            }
+          }
+
+          const root = ownerElement?.threejsObject;
+          if (root) {
+            const seenKeys = new Set(pts.map((p) => p.point.map((n) => n.toFixed(3)).join(',')));
+            const addPt = (vec, label, kind = 'landmark') => {
+              const arr = [vec.x, vec.y, vec.z];
+              const k = arr.map((n) => n.toFixed(3)).join(',');
+              if (!seenKeys.has(k)) {
+                seenKeys.add(k);
+                pts.push({ point: arr, label, kind });
+              }
+            };
+
+            root.updateMatrixWorld(true);
+            if (hitObject) {
+              const localOrigin = new THREE.Vector3(0, 0, 0).applyMatrix4(hitObject.matrixWorld);
+              addPt(localOrigin, hitObject.name ? `${hitObject.name} Center` : 'Part Center', 'hub');
+              if (hitObject.geometry) {
+                if (!hitObject.geometry.boundingBox) hitObject.geometry.computeBoundingBox();
+                const bb = hitObject.geometry.boundingBox;
+                if (bb) {
+                  const c = new THREE.Vector3();
+                  bb.getCenter(c).applyMatrix4(hitObject.matrixWorld);
+                  addPt(c, hitObject.name ? `${hitObject.name} Mid` : 'Part Mid', 'center');
+                }
+              }
+            }
+
+            root.traverse((child) => {
+              if (!child.visible || child.userData?.isPickable === false || child.userData?.isWireCage || child.userData?.isInspectorOverlay) return;
+              if (child.isMesh || (child.isGroup && child !== root && child.children.length > 0)) {
+                const name = (child.name || '').toLowerCase();
+                if (name.includes('gear') || name.includes('axle') || name.includes('hub') || name.includes('joint') || name.includes('shaft')) {
+                  const wp = new THREE.Vector3(0, 0, 0).applyMatrix4(child.matrixWorld);
+                  addPt(wp, child.name || 'Center', 'hub');
+                }
+              }
+            });
+
+            const wholeBox = new THREE.Box3().setFromObject(root);
+            if (!wholeBox.isEmpty()) {
+              const wholeCenter = new THREE.Vector3();
+              wholeBox.getCenter(wholeCenter);
+              addPt(wholeCenter, `${ownerElement.label || 'Assembly'} Center`, 'center');
+            }
+          }
+          return pts;
+        }
+
+  static _showSnapBadge(controller, label) {
+          const parent = controller?.domElement?.parentElement;
+          if (!parent || !label) return;
+          let el = parent.querySelector('.ad-snap-badge');
+          if (!el) {
+            el = document.createElement('div');
+            el.className = 'ad-snap-badge';
+            el.style.cssText = 'position:absolute; bottom:18px; left:18px; z-index:135; pointer-events:none; padding:4px 10px; border-radius:999px; background:rgba(8,28,42,0.9); border:1px solid #00f2fe; color:#00f2fe; font-family:monospace; font-size:11px; font-weight:bold; transition:opacity 0.2s;';
+            parent.appendChild(el);
+          }
+          el.textContent = `⌖ Snap: ${label}`;
+          el.style.opacity = '1';
+          clearTimeout(controller._snapBadgeTimer);
+          controller._snapBadgeTimer = setTimeout(() => {
+            if (el) el.style.opacity = '0';
+          }, 1400);
+        }
 }
 if (typeof window !== 'undefined') window.TentativePointHandler = TentativePointHandler;
 globalThis.TentativePointHandler = TentativePointHandler;

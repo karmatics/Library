@@ -31,36 +31,111 @@ class RotateElementCommand {
     }
 
     onMouseDown(data) {
-          const event = data.event;
-          if (event && event.button !== 0) return;
+              const event = data.event;
+              if (event && event.button !== 0) return;
 
-          if (this.state === 1) {
-            let target = null;
-            let anchor = null;
+              if (this.state === 1) {
+                let target = null;
+                let anchor = null;
 
-            if (this.base._tentativeOriginalPoint) {
-              target = this.base._highlightedElement;
-              anchor = this.base._tentativeOriginalPoint.slice();
-            } else {
-              target = this.hoveredElement;
-              anchor = data.point ? data.point.slice() : null;
-            }
+                if (this.base._tentativeOriginalPoint) {
+                  target = this.base._highlightedElement;
+                  anchor = this.base._tentativeOriginalPoint.slice();
+                } else {
+                  target = this.hoveredElement;
+                  anchor = data.point ? data.point.slice() : null;
+                }
 
-            if (target && anchor) {
-              this.selectedElement = target;
-              this.originalState = ElementOperations.backupState(target);
+                if (target && anchor) {
+                  this.clearHover();
+                  HighlightUtilities.removeHighlight(target);
+                  this.selectedElement = target;
+                  this.originalState = ElementOperations.backupState(target);
 
-              if (this.useDifferentStartPoint) {
-                this.state = 4;
-              } else {
-                const center = target.center || target.centerPoint || anchor.slice();
-                this.pivotPoint = Array.isArray(center) ? center.slice() : anchor.slice();
-                this.startReferencePoint = anchor.slice();
-                this.state = 2;
+                  if (this.useDifferentStartPoint) {
+                    this.state = 4;
+                  } else {
+                    const center = (target.type === 'object3d' && target.position)
+                      ? target.position
+                      : (target.center || target.centerPoint || anchor.slice());
+                    this.pivotPoint = Array.isArray(center) ? center.slice() : anchor.slice();
+                    if (Math.hypot(anchor[0] - this.pivotPoint[0], anchor[1] - this.pivotPoint[1], anchor[2] - this.pivotPoint[2]) < 1e-3) {
+                      const ax = this.base.rotationMatrix?.[0] || [1, 0, 0];
+                      this.startReferencePoint = [
+                        this.pivotPoint[0] + ax[0] * 0.6,
+                        this.pivotPoint[1] + ax[1] * 0.6,
+                        this.pivotPoint[2] + ax[2] * 0.6,
+                      ];
+                    } else {
+                      this.startReferencePoint = anchor.slice();
+                    }
+                    this.state = 2;
 
-                if (this.base.accuDrawLogic) {
-                  this.base.accuDrawLogic.pushContextState();
-                  this.hasPushedContextState = true;
+                    if (this.base.accuDrawLogic) {
+                      this.base.accuDrawLogic.pushContextState();
+                      this.hasPushedContextState = true;
+
+                      const P1 = new THREE.Vector3(...this.pivotPoint);
+                      const P2 = new THREE.Vector3(...this.startReferencePoint);
+
+                      const xAxis = P2.clone().sub(P1).normalize();
+                      const currentNormal = new THREE.Vector3(...this.base.rotationMatrix[2]);
+                      let zAxis = new THREE.Vector3().crossVectors(xAxis, currentNormal);
+                      if (zAxis.length() < 1e-6) {
+                        zAxis = currentNormal.clone();
+                      } else {
+                        zAxis.normalize();
+                      }
+                      const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+
+                      const localRotationMatrix = [
+                        [xAxis.x, xAxis.y, xAxis.z],
+                        [yAxis.x, yAxis.y, yAxis.z],
+                        [zAxis.x, zAxis.y, zAxis.z]
+                      ];
+
+                      this.base.accuDrawLogic.setRotation(localRotationMatrix);
+                      this.base.accuDrawLogic.setMode('polar', 'angle');
+
+                      if (this.base.accuDraw) {
+                        this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
+                      }
+                    }
+
+                    if (!this.makeCopy) {
+                      ElementOperations.ghostOriginal(this.selectedElement);
+                    }
+
+                    this.base.setOrigin(this.pivotPoint.slice());
+                  }
+
+                  if (typeof TentativePointHandler !== 'undefined') {
+                    TentativePointHandler._clearTentativePoint(this.base);
+                  }
+                }
+              } else if (this.state === 4) {
+                this.clearHover();
+                this.pivotPoint = data.point ? data.point.slice() : null;
+                if (this.pivotPoint) {
+                  this.state = 3;
+
+                  if (this.base.accuDrawLogic) {
+                    this.base.accuDrawLogic.pushContextState();
+                    this.hasPushedContextState = true;
+                    this.base.accuDrawLogic.setMode('polar', 'angle');
+                  }
+
+                  this.base.setOrigin(this.pivotPoint.slice());
+                }
+              } else if (this.state === 3) {
+                this.clearHover();
+                this.startReferencePoint = data.point ? data.point.slice() : null;
+                if (this.startReferencePoint) {
+                  this.state = 2;
+
+                  if (!this.makeCopy) {
+                    ElementOperations.ghostOriginal(this.selectedElement);
+                  }
 
                   const P1 = new THREE.Vector3(...this.pivotPoint);
                   const P2 = new THREE.Vector3(...this.startReferencePoint);
@@ -81,116 +156,56 @@ class RotateElementCommand {
                     [zAxis.x, zAxis.y, zAxis.z]
                   ];
 
-                  this.base.accuDrawLogic.setRotation(localRotationMatrix);
-                  this.base.accuDrawLogic.setMode('polar', 'angle');
-
+                  if (this.base.accuDrawLogic) {
+                    this.base.accuDrawLogic.setRotation(localRotationMatrix);
+                    this.base.accuDrawLogic.setMode('polar', 'angle');
+                  }
                   if (this.base.accuDraw) {
                     this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
                   }
+
+                  this.base.setOrigin(this.pivotPoint.slice());
                 }
+              } else if (this.state === 2) {
+                if (this.selectedElement && this.pivotPoint && this.startReferencePoint && data.point) {
+                  const endTargetPoint = data.point.slice();
 
-                if (!this.makeCopy) {
-                  ElementOperations.ghostOriginal(this.selectedElement);
+                  if (this.makeCopy) {
+                    const clone = this.cloneElementWithRotation(
+                      this.selectedElement,
+                      this.pivotPoint,
+                      this.startReferencePoint,
+                      endTargetPoint,
+                      false
+                    );
+                    if (clone) {
+                      clone.id = Math.random().toString(36).substr(2, 9);
+                      clone.isTemporary = false;
+                      this.base.cadElements.push(clone);
+                      ElementOperations.rebuildPermanentVisual(this.base, clone);
+                      this.selectedElement = clone;
+                    }
+                  } else {
+                    ElementOperations.restoreOriginal(this.selectedElement);
+                    this.applyRotation(
+                      this.selectedElement,
+                      this.pivotPoint,
+                      this.startReferencePoint,
+                      endTargetPoint
+                    );
+                    ElementOperations.rebuildPermanentVisual(this.base, this.selectedElement);
+                  }
+
+                  this.base.setOrigin(this.pivotPoint.slice());
+                  this.startReferencePoint = endTargetPoint;
+                  this.originalState = ElementOperations.backupState(this.selectedElement);
+
+                  if (!this.makeCopy) {
+                    ElementOperations.ghostOriginal(this.selectedElement);
+                  }
                 }
-
-                this.base.setOrigin(this.pivotPoint.slice());
-              }
-
-              if (typeof TentativePointHandler !== 'undefined') {
-                TentativePointHandler._clearTentativePoint(this.base);
               }
             }
-          } else if (this.state === 4) {
-            this.pivotPoint = data.point ? data.point.slice() : null;
-            if (this.pivotPoint) {
-              this.state = 3;
-
-              if (this.base.accuDrawLogic) {
-                this.base.accuDrawLogic.pushContextState();
-                this.hasPushedContextState = true;
-                this.base.accuDrawLogic.setMode('polar', 'angle');
-              }
-
-              this.base.setOrigin(this.pivotPoint.slice());
-            }
-          } else if (this.state === 3) {
-            this.startReferencePoint = data.point ? data.point.slice() : null;
-            if (this.startReferencePoint) {
-              this.state = 2;
-
-              if (!this.makeCopy) {
-                ElementOperations.ghostOriginal(this.selectedElement);
-              }
-
-              const P1 = new THREE.Vector3(...this.pivotPoint);
-              const P2 = new THREE.Vector3(...this.startReferencePoint);
-
-              const xAxis = P2.clone().sub(P1).normalize();
-              const currentNormal = new THREE.Vector3(...this.base.rotationMatrix[2]);
-              let zAxis = new THREE.Vector3().crossVectors(xAxis, currentNormal);
-              if (zAxis.length() < 1e-6) {
-                zAxis = currentNormal.clone();
-              } else {
-                zAxis.normalize();
-              }
-              const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
-
-              const localRotationMatrix = [
-                [xAxis.x, xAxis.y, xAxis.z],
-                [yAxis.x, yAxis.y, yAxis.z],
-                [zAxis.x, zAxis.y, zAxis.z]
-              ];
-
-              if (this.base.accuDrawLogic) {
-                this.base.accuDrawLogic.setRotation(localRotationMatrix);
-                this.base.accuDrawLogic.setMode('polar', 'angle');
-              }
-              if (this.base.accuDraw) {
-                this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
-              }
-
-              this.base.setOrigin(this.pivotPoint.slice());
-            }
-          } else if (this.state === 2) {
-            if (this.selectedElement && this.pivotPoint && this.startReferencePoint && data.point) {
-              const endTargetPoint = data.point.slice();
-
-              if (this.makeCopy) {
-                const clone = this.cloneElementWithRotation(
-                  this.selectedElement,
-                  this.pivotPoint,
-                  this.startReferencePoint,
-                  endTargetPoint,
-                  false
-                );
-                if (clone) {
-                  clone.id = Math.random().toString(36).substr(2, 9);
-                  clone.isTemporary = false;
-                  this.base.cadElements.push(clone);
-                  ElementOperations.rebuildPermanentVisual(this.base, clone);
-                  this.selectedElement = clone;
-                }
-              } else {
-                ElementOperations.restoreOriginal(this.selectedElement);
-                this.applyRotation(
-                  this.selectedElement,
-                  this.pivotPoint,
-                  this.startReferencePoint,
-                  endTargetPoint
-                );
-                ElementOperations.rebuildPermanentVisual(this.base, this.selectedElement);
-              }
-
-              this.base.setOrigin(this.pivotPoint.slice());
-              this.startReferencePoint = endTargetPoint;
-              this.originalState = ElementOperations.backupState(this.selectedElement);
-
-              if (!this.makeCopy) {
-                ElementOperations.ghostOriginal(this.selectedElement);
-              }
-            }
-          }
-        }
     onMouseMove(data) {
       if (this.state === 1 || this.state === 4) {
         this.handleHover(data);
@@ -517,42 +532,37 @@ class RotateElementCommand {
           }
           return cl;
         }
-    
 
     reset() {
-      if (this.selectedElement) {
-        ElementOperations.restoreOriginal(this.selectedElement);
-      }
+          if (this.selectedElement) {
+            ElementOperations.restoreOriginal(this.selectedElement);
+          }
 
-      if (this.previewShape) {
-        this.base.view.scene.remove(this.previewShape);
-        ElementOperations.disposeObject(this.previewShape);
-        this.previewShape = null;
-      }
+          if (this.previewShape) {
+            this.base.view.scene.remove(this.previewShape);
+            ElementOperations.disposeObject(this.previewShape);
+            this.previewShape = null;
+          }
 
-      if (this.rotationGuidesGroup) {
-        this.base.view.scene.remove(this.rotationGuidesGroup);
-        ElementOperations.disposeObject(this.rotationGuidesGroup);
-        this.rotationGuidesGroup = null;
-      }
+          if (this.rotationGuidesGroup) {
+            this.base.view.scene.remove(this.rotationGuidesGroup);
+            ElementOperations.disposeObject(this.rotationGuidesGroup);
+            this.rotationGuidesGroup = null;
+          }
 
-      if (this.hoveredElement) {
-        HighlightUtilities.removeHighlight(this.hoveredElement);
-        this.hoveredElement = null;
-      }
+          this.clearHover();
 
-      if (this.hasPushedContextState && this.base.accuDrawLogic) {
-        this.base.accuDrawLogic.popContextState();
-        this.hasPushedContextState = false;
-      }
+          if (this.hasPushedContextState && this.base.accuDrawLogic) {
+            this.base.accuDrawLogic.popContextState();
+            this.hasPushedContextState = false;
+          }
 
-      this.selectedElement = null;
-      this.pivotPoint = null;
-      this.startReferencePoint = null;
-      this.originalState = null;
-      this.state = 1;
-    }
-
+          this.selectedElement = null;
+          this.pivotPoint = null;
+          this.startReferencePoint = null;
+          this.originalState = null;
+          this.state = 1;
+        }
     dispose() {
       this.reset();
     }
@@ -649,45 +659,55 @@ class RotateElementCommand {
     }
 
   beginOnElement(target, pivotPt = null, refPt = null) {
-        if (!target) return false;
-        this.reset();
-        const pivot = pivotPt
-          ? pivotPt.slice()
-          : (target.position ? target.position.slice() : (target.center ? target.center.slice() : [0, 0, 0]));
-        const ref = refPt ? refPt.slice() : [pivot[0] + 0.6, pivot[1], pivot[2]];
-        this.selectedElement = target;
-        this.originalState = ElementOperations.backupState(target);
-        this.pivotPoint = pivot;
-        this.startReferencePoint = ref;
-        this.state = 2;
+          if (!target) return false;
+          this.reset();
+          this.clearHover();
+          const pivot = pivotPt
+            ? pivotPt.slice()
+            : (target.position ? target.position.slice() : (target.center ? target.center.slice() : [0, 0, 0]));
+          const ax = this.base.rotationMatrix?.[0] || [1, 0, 0];
+          const ref = refPt ? refPt.slice() : [pivot[0] + ax[0] * 0.6, pivot[1] + ax[1] * 0.6, pivot[2] + ax[2] * 0.6];
+          this.selectedElement = target;
+          this.originalState = ElementOperations.backupState(target);
+          this.pivotPoint = pivot;
+          this.startReferencePoint = ref;
+          this.state = 2;
 
-        if (this.base.accuDrawLogic) {
-          this.base.accuDrawLogic.pushContextState();
-          this.hasPushedContextState = true;
-          const P1 = new THREE.Vector3(...this.pivotPoint);
-          const P2 = new THREE.Vector3(...this.startReferencePoint);
-          const xAxis = P2.clone().sub(P1).normalize();
-          const currentNormal = new THREE.Vector3(...this.base.rotationMatrix[2]);
-          let zAxis = new THREE.Vector3().crossVectors(xAxis, currentNormal);
-          if (zAxis.length() < 1e-6) zAxis = currentNormal.clone();
-          else zAxis.normalize();
-          const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
-          const localRotationMatrix = [
-            [xAxis.x, xAxis.y, xAxis.z],
-            [yAxis.x, yAxis.y, yAxis.z],
-            [zAxis.x, zAxis.y, zAxis.z]
-          ];
-          this.base.accuDrawLogic.setRotation(localRotationMatrix);
-          this.base.accuDrawLogic.setMode('polar', 'angle');
-          if (this.base.accuDraw) {
-            this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
+          if (this.base.accuDrawLogic) {
+            this.base.accuDrawLogic.pushContextState();
+            this.hasPushedContextState = true;
+            const P1 = new THREE.Vector3(...this.pivotPoint);
+            const P2 = new THREE.Vector3(...this.startReferencePoint);
+            const xAxis = P2.clone().sub(P1).normalize();
+            const currentNormal = new THREE.Vector3(...this.base.rotationMatrix[2]);
+            let zAxis = new THREE.Vector3().crossVectors(xAxis, currentNormal);
+            if (zAxis.length() < 1e-6) zAxis = currentNormal.clone();
+            else zAxis.normalize();
+            const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+            const localRotationMatrix = [
+              [xAxis.x, xAxis.y, xAxis.z],
+              [yAxis.x, yAxis.y, yAxis.z],
+              [zAxis.x, zAxis.y, zAxis.z]
+            ];
+            this.base.accuDrawLogic.setRotation(localRotationMatrix);
+            this.base.accuDrawLogic.setMode('polar', 'angle');
+            if (this.base.accuDraw) {
+              this.base.accuDraw.setRotationAnimated(localRotationMatrix, 0.3);
+            }
           }
-        }
 
-        if (!this.makeCopy) {
-          ElementOperations.ghostOriginal(this.selectedElement);
+          if (!this.makeCopy) {
+            ElementOperations.ghostOriginal(this.selectedElement);
+          }
+          this.base.setOrigin(this.pivotPoint.slice());
+          return true;
         }
-        this.base.setOrigin(this.pivotPoint.slice());
-        return true;
+  clearHover() {
+        if (this.hoveredElement) {
+          if (this.hoveredElement !== this.base._highlightedElement) {
+            HighlightUtilities.removeHighlight(this.hoveredElement);
+          }
+          this.hoveredElement = null;
+        }
       }
 }

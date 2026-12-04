@@ -8,7 +8,7 @@ class ThreeJSLoader {
         useThickLines: false,
         useRaycaster: false,
         commonLoaders: false,
-        hdrPath: '/assets/venice_sunset_1k.hdr',
+        hdrPath: '/Assets/hdr/venice_sunset_1k.hdr',
         environment: true,  // Beautiful HDR reflections ON by default
         lighting: true,     // Balanced studio lighting ON by default
         fov: 50
@@ -188,7 +188,7 @@ class ThreeJSLoader {
           }
 
           if (this.options.environment !== false) {
-            const targetHdr = this.options.hdrPath || '/assets/venice_sunset_1k.hdr';
+            const targetHdr = this.options.hdrPath || '/Assets/hdr/venice_sunset_1k.hdr';
             this.loadEnvironment(targetHdr).catch(err => {
               console.warn('[ThreeJSLoader] Auto environment map note:', err.message);
             });
@@ -269,8 +269,8 @@ class ThreeJSLoader {
     if (!targetUrl || targetUrl.includes('venice_sunset_1k.hdr')) {
       const isGitHub = window.location.hostname.endsWith('.github.io');
       targetUrl = isGitHub
-        ? 'https://karmatics.github.io/Library/assets/venice_sunset_1k.hdr'
-        : '/assets/venice_sunset_1k.hdr';
+        ? 'https://karmatics.github.io/Assets/hdr/venice_sunset_1k.hdr'
+        : '/Assets/hdr/venice_sunset_1k.hdr';
     }
 
     if (this.modules.RGBELoader) {
@@ -290,8 +290,25 @@ class ThreeJSLoader {
           },
           undefined,
           (err) => {
-            pmremGenerator.dispose();
-            resolve(null);
+            const cdnFallback = 'https://raw.githubusercontent.com/mrdoob/three.js/r128/examples/textures/equirectangular/venice_sunset_1k.hdr';
+            if (targetUrl !== cdnFallback) {
+              new this.modules.RGBELoader().load(
+                cdnFallback,
+                (texture) => {
+                  const envMap = pmremGenerator.fromEquirectangular(texture).texture;
+                  this.scene.environment = envMap;
+                  this._envTexture = envMap;
+                  texture.dispose();
+                  pmremGenerator.dispose();
+                  resolve(envMap);
+                },
+                undefined,
+                () => { pmremGenerator.dispose(); resolve(null); }
+              );
+            } else {
+              pmremGenerator.dispose();
+              resolve(null);
+            }
           }
         );
       });
@@ -306,7 +323,7 @@ class ThreeJSLoader {
 
   setEnvironment(enable = true) {
     if (enable) {
-      this.loadEnvironment('/assets/venice_sunset_1k.hdr');
+      this.loadEnvironment('/Assets/hdr/venice_sunset_1k.hdr');
     } else {
       this.clearEnvironment();
     }
@@ -605,6 +622,128 @@ class ThreeJSLoader {
       globalThis.GLTFExporter = mod.GLTFExporter;
       return mod.GLTFExporter;
     }
+
+  static loadScript(url) {
+    if (!url) return Promise.reject(new Error('ThreeJSLoader.loadScript requires a URL.'));
+    ThreeJSLoader._scriptPromises = ThreeJSLoader._scriptPromises || new Map();
+    if (ThreeJSLoader._scriptPromises.has(url)) {
+      return ThreeJSLoader._scriptPromises.get(url);
+    }
+    const cleanUrl = url.split('?')[0];
+    if (cleanUrl.endsWith('/AccuDrawManipulator.js') && typeof globalThis.PlaneFlipper3D === 'undefined') {
+      const baseDir = cleanUrl.slice(0, cleanUrl.lastIndexOf('/') + 1);
+      const deps = [
+        'manipulator/AccuDrawContextHints.js',
+        'manipulator/RelativeFrame3D.js',
+        'manipulator/TwoBoneIKSolver3D.js',
+        'manipulator/PlaneFlipper3D.js',
+        'manipulator/AxisGesture3D.js',
+        'manipulator/Dial3D.js',
+        'manipulator/ScaleHandles3D.js'
+      ];
+      const chain = deps.reduce(
+        (acc, rel) => acc.then(() => ThreeJSLoader.loadScript(baseDir + rel)),
+        Promise.resolve()
+      ).then(() => {
+        ThreeJSLoader._scriptPromises.delete(url);
+        return ThreeJSLoader._loadSingleScript(url);
+      });
+      ThreeJSLoader._scriptPromises.set(url, chain);
+      return chain;
+    }
+    return ThreeJSLoader._loadSingleScript(url);
+  }
+
+  static _loadSingleScript(url) {
+    ThreeJSLoader._scriptPromises = ThreeJSLoader._scriptPromises || new Map();
+    if (ThreeJSLoader._scriptPromises.has(url)) {
+      return ThreeJSLoader._scriptPromises.get(url);
+    }
+    const p = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = () => resolve(url);
+      s.onerror = () => {
+        ThreeJSLoader._scriptPromises.delete(url);
+        reject(new Error('Failed to load ' + url));
+      };
+      document.head.appendChild(s);
+    });
+    ThreeJSLoader._scriptPromises.set(url, p);
+    return p;
+  }
+
+  static async loadGlobal(globalName, url, opts = {}) {
+    if (globalName && typeof globalThis[globalName] !== 'undefined') {
+      return globalThis[globalName];
+    }
+    if (opts.optional) {
+      await ThreeJSLoader.loadScript(url).catch(() => {});
+    } else {
+      await ThreeJSLoader.loadScript(url);
+    }
+    return globalName ? globalThis[globalName] : true;
+  }
+
+  static resolveAppUrl(relPath) {
+    const clean = String(relPath || '').replace(/^\/+/, '');
+    const resolveFromLoc = (loc) => {
+      if (!loc) return null;
+      const origin = loc.origin && loc.origin !== 'null' ? loc.origin : '';
+      const pathname = loc.pathname || '';
+      for (const appName of ['Assets', 'Workshop', 'WorkshopAssets', 'PleasureAndPain', 'DjController', 'Gears', 'human', 'ChristmasTree', 'Fireplace', 'CyberSteamPunk']) {
+        const idx = pathname.indexOf('/' + appName);
+        if (idx !== -1 && (pathname.length === idx + appName.length + 1 || pathname[idx + appName.length + 1] === '/')) {
+          const prefix = pathname.slice(0, idx);
+          return origin ? `${origin}${prefix}/${clean}` : `${prefix}/${clean}`;
+        }
+      }
+      const host = loc.hostname || '';
+      if (host.endsWith('.github.io')) {
+        const user = host.split('.')[0] || 'karmatics';
+        return `https://${user}.github.io/${clean}`;
+      }
+      return origin ? `${origin}/${clean}` : null;
+    };
+
+    if (typeof window !== 'undefined' && window.location) {
+      if (window.location.protocol === 'about:') {
+        try {
+          const parentUrl = resolveFromLoc(window.parent?.location);
+          if (parentUrl) return parentUrl;
+        } catch (e) {}
+        return `https://karmatics.github.io/${clean}`;
+      }
+      const directUrl = resolveFromLoc(window.location);
+      if (directUrl) return directUrl;
+    }
+    return `/${clean}`;
+  }
+
+  static async ensureDraco(loader, app = null) {
+    if (!loader) return null;
+    if (!loader._dracoPromise) {
+      loader._dracoPromise = (async () => {
+        try {
+          if (typeof app?._fetchAndRewrite === 'function') {
+            const CDN = 'https://cdn.jsdelivr.net/npm/three@0.153.0';
+            const mod = await app._fetchAndRewrite(
+              CDN + '/examples/jsm/loaders/DRACOLoader.js',
+              CDN + '/build/three.module.js',
+              1
+            ).then((u) => import(u));
+            if (mod?.DRACOLoader) {
+              const draco = new mod.DRACOLoader();
+              draco.setDecoderPath(CDN + '/examples/jsm/libs/draco/');
+              loader.setDRACOLoader(draco);
+            }
+          }
+        } catch (e) {}
+      })();
+    }
+    await loader._dracoPromise;
+    return loader;
+  }
 }
 
 globalThis.ThreeJSLoader = ThreeJSLoader;

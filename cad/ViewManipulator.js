@@ -14,57 +14,49 @@ class ViewManipulator {
   }
 
   static computePanningTransform(controller, event) {
-    // This function's logic is being reverted to match the older, smoother implementation.
-    // The key difference is that the delta is calculated from a fixed anchor point
-    // set at the beginning of the pan, rather than frame-to-frame, which prevents jitter.
+      const camera = controller.view.camera;
+      const target = controller.view.target;
+      const viewNormalVec = new THREE.Vector3();
+      viewNormalVec.subVectors(camera.position, target).normalize();
+      const viewNormalArray = [viewNormalVec.x, viewNormalVec.y, viewNormalVec.z];
+      const targetArray = [target.x, target.y, target.z];
 
-    const camera = controller.view.camera;
-    const target = controller.view.target;
-    const viewNormalVec = new THREE.Vector3();
-    viewNormalVec.subVectors(camera.position, target).normalize();
-    const viewNormalArray = [viewNormalVec.x, viewNormalVec.y, viewNormalVec.z];
-    const targetArray = [target.x, target.y, target.z];
+      const pointData = GeneratePoint.generate({
+        clientPoint: [event.clientX, event.clientY],
+        domElement: controller.domElement,
+        size: [
+          controller.domElement.clientWidth,
+          controller.domElement.clientHeight,
+        ],
+        camera: camera,
+        origin: targetArray,
+        planeNormal: viewNormalArray,
+      });
+      const currentWorldPoint = pointData.targetProjectedPoint;
+      if (!currentWorldPoint) {
+        return { dx: 0, dy: 0, dz: 0 };
+      }
 
-    const pointData = GeneratePoint.generate({
-      clientPoint: [event.clientX, event.clientY],
-      domElement: controller.domElement,
-      size: [
-        controller.domElement.clientWidth,
-        controller.domElement.clientHeight,
-      ],
-      camera: camera,
-      origin: targetArray,
-      planeNormal: viewNormalArray,
-    });
-    const currentWorldPoint = pointData.targetProjectedPoint;
+      if (!controller._lastMetaWorldPoint) {
+        controller._lastMetaWorldPoint = currentWorldPoint;
+        return { dx: 0, dy: 0, dz: 0 };
+      }
 
-    // If this is the first frame of the pan, set the anchor point and exit.
-    if (!controller._lastMetaWorldPoint) {
-      controller._lastMetaWorldPoint = currentWorldPoint;
-      return { dx: 0, dy: 0, dz: 0 };
+      const delta = [
+        controller._lastMetaWorldPoint[0] - currentWorldPoint[0],
+        controller._lastMetaWorldPoint[1] - currentWorldPoint[1],
+        controller._lastMetaWorldPoint[2] - currentWorldPoint[2],
+      ];
+
+      const distance = camera.position.distanceTo(target) || 1;
+      const scaledDelta = [
+        (delta[0] * 300) / distance,
+        (delta[1] * 300) / distance,
+        (delta[2] * 300) / distance,
+      ];
+
+      return { dx: scaledDelta[0], dy: scaledDelta[1], dz: scaledDelta[2] };
     }
-
-    // Calculate the delta from the *original* anchor point of the pan.
-    const delta = [
-      controller._lastMetaWorldPoint[0] - currentWorldPoint[0],
-      controller._lastMetaWorldPoint[1] - currentWorldPoint[1],
-      controller._lastMetaWorldPoint[2] - currentWorldPoint[2],
-    ];
-
-    // NOTE: We do NOT update controller._lastMetaWorldPoint here. It remains fixed
-    // for the duration of the pan gesture and is cleared on keyup. This matches
-    // the logic from the older, smoother implementation.
-
-    const distance = camera.position.distanceTo(target);
-    const scaledDelta = [
-      (delta[0] * 300) / distance,
-      (delta[1] * 300) / distance,
-      (delta[2] * 300) / distance,
-    ];
-
-    return { dx: scaledDelta[0], dy: scaledDelta[1], dz: scaledDelta[2] };
-  }
-
   static computeRotatingTransform(controller, event) {
     if (!controller._lastControlMousePos) {
       controller._lastControlMousePos = {
@@ -91,45 +83,42 @@ class ViewManipulator {
     return { spin: spinAmount, tilt: tiltAmount };
   }
 
-  static handleControlMouseMove(controller, event, { keys }) {
-    this.initStatics();
-    // Instead of stop(), we pause to allow resuming after interaction
-    if (CameraOrbitAnimator._running) {
-      CameraOrbitAnimator.pauseForInteraction();
-    }
-    controller._manualControlActive = true;
+  static handleControlMouseMove(controller, event, { keys = {} } = {}) {
+      this.initStatics();
+      if (CameraOrbitAnimator._running) {
+        CameraOrbitAnimator.pauseForInteraction();
+      }
+      controller._manualControlActive = true;
 
-    const transform = { keys };
-    let hasTransform = false;
+      const wantOrbit = Boolean(keys.ctrl || keys.implicitMode === 'orbit');
+      const wantPan = Boolean(keys.shift || keys.implicitMode === 'pan');
 
-    // If Ctrl/Alt/Meta is pressed, compute rotation (orbit).
-    if (keys.ctrl) {
-      const rotateTransform = this.computeRotatingTransform(controller, event);
-      Object.assign(transform, rotateTransform);
-      hasTransform = true;
-    }
+      const transform = { keys };
+      let hasTransform = false;
 
-    // If Shift is pressed, compute panning.
-    if (keys.shift) {
-      const panTransform = this.computePanningTransform(controller, event);
-      Object.assign(transform, panTransform);
-      hasTransform = true;
-    }
+      if (wantOrbit) {
+        const rotateTransform = this.computeRotatingTransform(controller, event);
+        Object.assign(transform, rotateTransform);
+        hasTransform = true;
+      }
 
-    // Apply the combined transformations if any were computed.
-    if (hasTransform) {
-      TransformView.transform(transform, controller.view);
-    }
+      if (wantPan) {
+        const panTransform = this.computePanningTransform(controller, event);
+        Object.assign(transform, panTransform);
+        hasTransform = true;
+      }
 
-    // Reset state if a key is released, for safety.
-    if (!keys.ctrl) {
-      controller._lastControlMousePos = null;
-    }
-    if (!keys.shift) {
-      controller._lastMetaWorldPoint = null;
-    }
-  }
+      if (hasTransform) {
+        TransformView.transform(transform, controller.view);
+      }
 
+      if (!wantOrbit) {
+        controller._lastControlMousePos = null;
+      }
+      if (!wantPan) {
+        controller._lastMetaWorldPoint = null;
+      }
+    }
   static handleControlMouseWheel(controller, event) {
     this.initStatics();
     event.preventDefault();

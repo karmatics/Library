@@ -1,32 +1,34 @@
 class AccuDrawUi {
+
   constructor(accuDrawInstance) {
-    this.accuDraw = accuDrawInstance;
-    this.inputs = [];
-    this.isClickable = false;
+      this.accuDraw = accuDrawInstance;
+      this.inputs = [];
+      this.isClickable = false;
 
-    this.fieldsDef = [
-      { name: 'dist', color: [255, 190, 0] },
-      { name: 'angle', color: [210, 0, 255] },
-      { name: 'x', color: [255, 0, 0] },
-      { name: 'y', color: [60, 200, 0] },
-      { name: 'z', color: [0, 120, 255] },
-    ];
+      this.fieldsDef = [
+        { name: 'dist', color: [255, 190, 0] },
+        { name: 'angle', color: [210, 0, 255] },
+        { name: 'x', color: [255, 0, 0] },
+        { name: 'y', color: [60, 200, 0] },
+        { name: 'z', color: [0, 120, 255] },
+      ];
 
-    this._injectStyles();
-    this._createElements();
+      this._injectStyles();
+      this._createElements();
 
-    const container =
-      this.accuDraw?.baseController?.domElement?.parentElement || document.body;
-    const parentWidth = container.clientWidth || window.innerWidth;
+      const container =
+        this.accuDraw?.baseController?.domElement?.parentElement || document.body;
+      const parentWidth = container.clientWidth || window.innerWidth;
 
-    const startX = parentWidth - 280;
-    const startY = 60;
-    this.setPosition(startX, startY);
+      const uiPos = this.accuDraw?.options?.uiPosition;
+      const posArr = typeof uiPos === 'function' ? uiPos(container) : uiPos;
+      const startX = Array.isArray(posArr) ? posArr[0] : Math.max(20, parentWidth - 280);
+      const startY = Array.isArray(posArr) ? posArr[1] : 60;
+      this.setPosition(startX, startY);
 
-    this.setClickable(false);
-    this.setMode('rectangular');
-  }
-
+      this.setClickable(false);
+      this.setMode('rectangular');
+    }
   _injectStyles() {
       const css = `
         .accudrawOuterBox {
@@ -120,48 +122,61 @@ class AccuDrawUi {
     }
 
   _createElements() {
-    // Replace dead external image with crisp inline SVG icon
-    const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    iconSvg.setAttribute('viewBox', '0 0 100 100');
-    iconSvg.setAttribute('class', 'accudrawIcon');
-    iconSvg.innerHTML = `
-      <circle cx="50" cy="50" r="42" fill="none" stroke="#00e676" stroke-width="4" stroke-dasharray="6,4"/>
-      <circle cx="50" cy="50" r="6" fill="#00e676"/>
-      <line x1="50" y1="12" x2="50" y2="88" stroke="#00e676" stroke-width="3"/>
-      <line x1="12" y1="50" x2="88" y2="50" stroke="#00e676" stroke-width="3"/>
-    `;
+      const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      iconSvg.setAttribute('viewBox', '0 0 100 100');
+      iconSvg.setAttribute('class', 'accudrawIcon');
+      iconSvg.innerHTML = `
+        <circle cx="50" cy="50" r="42" fill="none" stroke="#00e676" stroke-width="4" stroke-dasharray="6,4"/>
+        <circle cx="50" cy="50" r="6" fill="#00e676"/>
+        <line x1="50" y1="12" x2="50" y2="88" stroke="#00e676" stroke-width="3"/>
+        <line x1="12" y1="50" x2="88" y2="50" stroke="#00e676" stroke-width="3"/>
+      `;
 
-    this.draggerBox = makeElement(
-      'div',
-      { className: 'accudrawDragger' },
-      iconSvg,
-      makeElement('div', { className: 'accudrawTitle' }, 'accudraw')
-    );
+      this.draggerBox = makeElement(
+        'div',
+        { className: 'accudrawDragger' },
+        iconSvg,
+        makeElement('div', { className: 'accudrawTitle' }, 'accudraw')
+      );
 
-    this.inputsContainer = makeElement('div', {
-      className: 'accudrawAllInputsContainer',
-    });
+      this.inputsContainer = makeElement('div', {
+        className: 'accudrawAllInputsContainer',
+      });
 
-    this.outerBox = makeElement(
-      'div',
-      { className: 'accudrawOuterBox' },
-      this.draggerBox,
-      this.inputsContainer
-    );
+      this.outerBox = makeElement(
+        'div',
+        { className: 'accudrawOuterBox' },
+        this.draggerBox,
+        this.inputsContainer
+      );
 
-    const spacing = 41;
-    this.fieldsDef.forEach((def, index) => {
-      const input = new AccuDrawInput(def.name, def.color, this);
-      input.outerElem.style.top = `${index * spacing}px`;
-      this.inputs.push(input);
-      this.inputsContainer.appendChild(input.outerElem);
-    });
+      const spacing = 41;
+      this.fieldsDef.forEach((def, index) => {
+        const input = new AccuDrawInput(def.name, def.color, this);
+        input.outerElem.style.top = `${index * spacing}px`;
+        input.outerElem.addEventListener('mousedown', (e) => {
+          if (!this.isClickable) return;
+          e.stopPropagation();
+          const logic = this.accuDraw?.baseController?.accuDrawLogic;
+          if (logic) {
+            if (logic.inputActive && logic.currentAxis !== def.name) {
+              logic.confirmInput();
+            }
+            logic.currentAxis = def.name;
+            logic.stickyFocus = true;
+            this.focusField(def.name);
+            this.setSmartFocus(def.name);
+          }
+        });
+        this.inputs.push(input);
+        this.inputsContainer.appendChild(input.outerElem);
+      });
 
-    const container =
-      this.accuDraw?.baseController?.domElement?.parentElement || document.body;
-    container.appendChild(this.outerBox);
-    this._setupDrag();
-  }
+      const container =
+        this.accuDraw?.baseController?.domElement?.parentElement || document.body;
+      container.appendChild(this.outerBox);
+      this._setupDrag();
+    }
   _setupDrag() {
     this.dragState = { active: false, offsetX: 0, offsetY: 0, moved: false };
 

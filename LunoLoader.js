@@ -120,8 +120,23 @@ class LunoLoader {
             if (statusMsg) statusMsg.textContent = txt;
           };
 
-          var libs = Array.isArray(meta.library) ? meta.library : [];
-          var libUrls = libs.map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
+          var rawLibs = Array.isArray(meta.library) ? meta.library : [];
+          var libs = [];
+          for (var li = 0; li < rawLibs.length; li++) {
+            if (rawLibs[li] === 'AccuDrawManipulator.js') {
+              libs.push(
+                'manipulator/AccuDrawContextHints.js',
+                'manipulator/RelativeFrame3D.js',
+                'manipulator/TwoBoneIKSolver3D.js',
+                'manipulator/PlaneFlipper3D.js',
+                'manipulator/AxisGesture3D.js',
+                'manipulator/Dial3D.js',
+                'manipulator/ScaleHandles3D.js'
+              );
+            }
+            libs.push(rawLibs[li]);
+          }
+          var libUrls = Array.from(new Set(libs)).map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
 
           var styles = Array.isArray(meta.styles) ? meta.styles : [];
           for (var s = 0; s < styles.length; s++) {

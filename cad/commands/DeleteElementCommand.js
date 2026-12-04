@@ -63,4 +63,13 @@ class DeleteElementCommand {
     dispose() {
       this.reset();
     }
-  }
+
+  clearHover() {
+        if (this.hoveredElement) {
+          if (this.hoveredElement !== this.base._highlightedElement) {
+            HighlightUtilities.removeHighlight(this.hoveredElement);
+          }
+          this.hoveredElement = null;
+        }
+      }
+}

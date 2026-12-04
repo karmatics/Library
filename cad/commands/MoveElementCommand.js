@@ -26,7 +26,7 @@ class MoveElementCommand {
 
     onMouseDown(data) {
           const event = data.event;
-          if (event && event.button !== 0) return; // Only process left click
+          if (event && event.button !== 0) return;
 
           if (this.state === 1) {
             let target = null;
@@ -41,6 +41,8 @@ class MoveElementCommand {
             }
 
             if (target) {
+              this.clearHover();
+              HighlightUtilities.removeHighlight(target);
               this.selectedElement = target;
               this.originalState = ElementOperations.backupState(target);
 
@@ -262,30 +264,25 @@ class MoveElementCommand {
           }
           return null;
         }
-    
 
     reset() {
-      if (this.selectedElement) {
-        ElementOperations.restoreOriginal(this.selectedElement);
-      }
+          if (this.selectedElement) {
+            ElementOperations.restoreOriginal(this.selectedElement);
+          }
 
-      if (this.previewShape) {
-        this.base.view.scene.remove(this.previewShape);
-        ElementOperations.disposeObject(this.previewShape);
-        this.previewShape = null;
-      }
+          if (this.previewShape) {
+            this.base.view.scene.remove(this.previewShape);
+            ElementOperations.disposeObject(this.previewShape);
+            this.previewShape = null;
+          }
 
-      if (this.hoveredElement) {
-        HighlightUtilities.removeHighlight(this.hoveredElement);
-        this.hoveredElement = null;
-      }
+          this.clearHover();
 
-      this.selectedElement = null;
-      this.anchorPoint = null;
-      this.originalState = null;
-      this.state = 1;
-    }
-
+          this.selectedElement = null;
+          this.anchorPoint = null;
+          this.originalState = null;
+          this.state = 1;
+        }
     dispose() {
       this.reset();
     }
@@ -335,19 +332,28 @@ class MoveElementCommand {
     }
 
   beginOnElement(target, anchorPt = null) {
-        if (!target) return false;
-        this.reset();
-        const anchor = anchorPt
-          ? anchorPt.slice()
-          : (target.position ? target.position.slice() : (target.center ? target.center.slice() : [0, 0, 0]));
-        this.selectedElement = target;
-        this.originalState = ElementOperations.backupState(target);
-        this.anchorPoint = anchor;
-        this.state = 2;
-        if (!this.makeCopy) {
-          ElementOperations.ghostOriginal(this.selectedElement);
+          if (!target) return false;
+          this.reset();
+          this.clearHover();
+          const anchor = anchorPt
+            ? anchorPt.slice()
+            : (target.position ? target.position.slice() : (target.center ? target.center.slice() : [0, 0, 0]));
+          this.selectedElement = target;
+          this.originalState = ElementOperations.backupState(target);
+          this.anchorPoint = anchor;
+          this.state = 2;
+          if (!this.makeCopy) {
+            ElementOperations.ghostOriginal(this.selectedElement);
+          }
+          this.base.setOrigin(this.anchorPoint.slice());
+          return true;
         }
-        this.base.setOrigin(this.anchorPoint.slice());
-        return true;
+  clearHover() {
+        if (this.hoveredElement) {
+          if (this.hoveredElement !== this.base._highlightedElement) {
+            HighlightUtilities.removeHighlight(this.hoveredElement);
+          }
+          this.hoveredElement = null;
+        }
       }
 }
