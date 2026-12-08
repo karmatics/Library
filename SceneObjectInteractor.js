@@ -4,70 +4,71 @@
 // HierarchyGroupKit, Multi-Select, KeyCommandHandler & Context Bar UI
 // ============================================================================
 class SceneObjectInteractor {
+
   constructor(opts = {}) {
-    this.app = opts.app || null;
-    this.rootElement = opts.rootElement || null;
-    this.env = opts.env || null;
-    this.storageKey = opts.storageKey || 'luno_scene_edits_v1';
+      this.app = opts.app || null;
+      this.rootElement = opts.rootElement || null;
+      this.env = opts.env || null;
+      this.storageKey = opts.storageKey || 'luno_scene_edits_v1';
 
-    this.getRootGroup = typeof opts.getRootGroup === 'function' ? opts.getRootGroup : () => this.app?.scene;
-    this.isBackgroundMesh = typeof opts.isBackgroundMesh === 'function' ? opts.isBackgroundMesh : () => false;
-    this.isSkipMesh = typeof opts.isSkipMesh === 'function' ? opts.isSkipMesh : () => false;
-    this.getWallPropIds = typeof opts.getWallPropIds === 'function'
-      ? opts.getWallPropIds
-      : () => ({ zWall: new Set(), xWall: new Set() });
+      this.getRootGroup = typeof opts.getRootGroup === 'function' ? opts.getRootGroup : () => this.app?.scene;
+      this.isBackgroundMesh = typeof opts.isBackgroundMesh === 'function' ? opts.isBackgroundMesh : () => false;
+      this.isSkipMesh = typeof opts.isSkipMesh === 'function' ? opts.isSkipMesh : () => false;
+      this.getWallPropIds = typeof opts.getWallPropIds === 'function'
+        ? opts.getWallPropIds
+        : () => ({ zWall: new Set(), xWall: new Set() });
 
-    this.onSelectHit = typeof opts.onSelectHit === 'function' ? opts.onSelectHit : null;
-    this.onResolveTentative = typeof opts.onResolveTentative === 'function' ? opts.onResolveTentative : null;
-    this.onFlyTo = typeof opts.onFlyTo === 'function' ? opts.onFlyTo : null;
-    this.onObjectTransformChanged = typeof opts.onObjectTransformChanged === 'function' ? opts.onObjectTransformChanged : null;
-    this.onRestoreDefaultsExtra = typeof opts.onRestoreDefaultsExtra === 'function' ? opts.onRestoreDefaultsExtra : null;
-    this.onRegisterKeyCommands = typeof opts.onRegisterKeyCommands === 'function' ? opts.onRegisterKeyCommands : null;
-    this.onBringMidi = typeof opts.onBringMidi === 'function' ? opts.onBringMidi : null;
-    this.onOpenMoveMidi = typeof opts.onOpenMoveMidi === 'function' ? opts.onOpenMoveMidi : null;
-    this.onFeedback = typeof opts.onFeedback === 'function' ? opts.onFeedback : null;
-    this.getCadPaused = typeof opts.getCadPaused === 'function' ? opts.getCadPaused : () => false;
-    this.setCadToolState = typeof opts.setCadToolState === 'function' ? opts.setCadToolState : null;
-    this.ensureAccuDrawLoadedFn = typeof opts.ensureAccuDrawLoaded === 'function' ? opts.ensureAccuDrawLoaded : null;
-    this.selectCadToolFn = typeof opts.selectCadTool === 'function' ? opts.selectCadTool : null;
+      this.onSelectHit = typeof opts.onSelectHit === 'function' ? opts.onSelectHit : null;
+      this.onResolveTentative = typeof opts.onResolveTentative === 'function' ? opts.onResolveTentative : null;
+      this.onSelectionClearedOrChanged = typeof opts.onSelectionClearedOrChanged === 'function' ? opts.onSelectionClearedOrChanged : null;
+      this.onFlyTo = typeof opts.onFlyTo === 'function' ? opts.onFlyTo : null;
+      this.onObjectTransformChanged = typeof opts.onObjectTransformChanged === 'function' ? opts.onObjectTransformChanged : null;
+      this.onRestoreDefaultsExtra = typeof opts.onRestoreDefaultsExtra === 'function' ? opts.onRestoreDefaultsExtra : null;
+      this.onRegisterKeyCommands = typeof opts.onRegisterKeyCommands === 'function' ? opts.onRegisterKeyCommands : null;
+      this.onBringMidi = typeof opts.onBringMidi === 'function' ? opts.onBringMidi : null;
+      this.onOpenMoveMidi = typeof opts.onOpenMoveMidi === 'function' ? opts.onOpenMoveMidi : null;
+      this.onFeedback = typeof opts.onFeedback === 'function' ? opts.onFeedback : null;
+      this.getCadPaused = typeof opts.getCadPaused === 'function' ? opts.getCadPaused : () => false;
+      this.setCadToolState = typeof opts.setCadToolState === 'function' ? opts.setCadToolState : null;
+      this.ensureAccuDrawLoadedFn = typeof opts.ensureAccuDrawLoaded === 'function' ? opts.ensureAccuDrawLoaded : null;
+      this.selectCadToolFn = typeof opts.selectCadTool === 'function' ? opts.selectCadTool : null;
 
-    this.selectedObject = null;
-    this.lastPickedLeaf = null;
-    this.pendingGroupSource = null;
-    this.multiSelection = [];
-    this.ungroupedGroups = new Set();
-    this.preferredFrameMode = 'world';
-    this.preferredManipMode = 'planeFlip';
+      this.selectedObject = null;
+      this.lastPickedLeaf = null;
+      this.pendingGroupSource = null;
+      this.multiSelection = [];
+      this.ungroupedGroups = new Set();
+      this.preferredFrameMode = 'world';
+      this.preferredManipMode = 'planeFlip';
 
-    this.activeManipulator = null;
-    this.tentativeSnap = null;
-    this.pendingTentative = null;
-    this.transientOutlineFX = null;
-    this.multiSelectGroup = null;
-    this.pivotMarkerObj = null;
-    this.pivotMarkerTimer = 0;
-    this.pivotAnim = null;
-    this.pivotArmed = false;
-    this.flyInspectArmed = false;
+      this.activeManipulator = null;
+      this.tentativeSnap = null;
+      this.pendingTentative = null;
+      this.transientOutlineFX = null;
+      this.multiSelectGroup = null;
+      this.pivotMarkerObj = null;
+      this.pivotMarkerTimer = 0;
+      this.pivotAnim = null;
+      this.pivotArmed = false;
+      this.flyInspectArmed = false;
 
-    this.accuDrawSlice = null;
-    this.accuDrawMoveCmd = null;
-    this.accuDrawActiveTool = 'orbit';
-    this.accuDrawReturnToOrbitOnCommit = false;
-    this.keyScope = null;
-    this.roomEdits = [];
+      this.accuDrawSlice = null;
+      this.accuDrawMoveCmd = null;
+      this.accuDrawActiveTool = 'orbit';
+      this.accuDrawReturnToOrbitOnCommit = false;
+      this.keyScope = null;
+      this.roomEdits = [];
 
-    this._cleanupFns = [];
-    this._suppressNextClickUntil = 0;
-    this._ctxBarEl = null;
-    this._accuMiniBarEl = null;
-    this._toastEl = null;
-    this._toastTimer = null;
-    this._quickNavRefs = null;
-    this._depthBtnEl = null;
-    this._flyBtnEl = null;
-  }
-
+      this._cleanupFns = [];
+      this._suppressNextClickUntil = 0;
+      this._ctxBarEl = null;
+      this._accuMiniBarEl = null;
+      this._toastEl = null;
+      this._toastTimer = null;
+      this._quickNavRefs = opts.quickNavRefs || null;
+      this._depthBtnEl = opts.depthBtnEl || null;
+      this._flyBtnEl = opts.flyBtnEl || null;
+    }
   _makeEl(tag, attrs = {}, children = []) {
     if (typeof globalThis.makeElement === 'function') {
       return globalThis.makeElement(tag, attrs, children);
@@ -162,396 +163,363 @@ class SceneObjectInteractor {
   }
 
   attach() {
-    const THREE = this.app?.THREE;
-    const dom = this.app?.renderer?.domElement;
-    if (!THREE || !dom) return;
+        const THREE = this.app?.THREE;
+        const dom = this.app?.renderer?.domElement;
+        if (!THREE || !dom) return;
 
-    if (typeof globalThis.ViewDepth3D !== 'undefined' && this.app.camera && this.app.controls) {
-      const cleanupZoom = globalThis.ViewDepth3D.attachCursorZoom(dom, {
-        THREE,
-        camera: this.app.camera,
-        controls: this.app.controls,
-        domElement: dom,
-        canZoom: () => !this.getCadPaused()
-      });
-      this._cleanupFns.push(cleanupZoom);
-    }
+        if (typeof globalThis.ViewDepth3D !== 'undefined' && this.app.camera && this.app.controls) {
+          this._cleanupFns.push(globalThis.ViewDepth3D.attachCursorZoom(dom, {
+            THREE, camera: this.app.camera, controls: this.app.controls, domElement: dom,
+            canZoom: () => !this.getCadPaused()
+          }));
+        }
 
-    let pendingAcceptDown = null;
-    let pendingResetDown = null;
-    let cadRmbDown = null;
-    let suppressTentContextUntil = 0;
+        let pendingAcceptDown = null;
+        let pendingResetDown = null;
+        let cadRmbDown = null;
+        let suppressTentContextUntil = 0;
 
-    if (typeof globalThis.TentativeSnap3D !== 'undefined') {
-      this.tentativeSnap = new globalThis.TentativeSnap3D(THREE, this.app.scene, {
-        camera: this.app.camera,
-        domElement: dom
-      });
-
-      const cleanupChord = globalThis.TentativeSnap3D.attachChordHandler(dom, {
-        camera: this.app.camera,
-        controls: this.app.controls,
-        isManipDragging: () => Boolean(this.activeManipulator?.isDragging?.()),
-        hasManipMoved: () => Boolean(this.activeManipulator?.hasMoved?.()),
-        cancelManipMicroDrag: () => { this.activeManipulator?.cancelMicroDrag?.(); },
-        onDragChord: (ev) => {
-          pendingAcceptDown = null;
-          pendingResetDown = null;
-          if (this.activeManipulator?.handleDragChord) {
-            return this.activeManipulator.handleDragChord(ev);
-          }
-          return false;
-        },
-        onChord: (ev) => {
-          pendingAcceptDown = null;
-          pendingResetDown = null;
-          cadRmbDown = null;
-
-          if (this.getCadPaused() && this.accuDrawActiveTool === 'moveObj' && this.accuDrawMoveCmd?.isMidAction?.()) {
-            const destSnap = this.tentativeSnap.snapAtClientXY(ev.clientX, ev.clientY, {
-              excludeObject: this.selectedObject || null
-            });
-            if (!destSnap) {
-              this.tentativeSnap.hideReticle();
-              this.showToast('⌖ Tentative failed: no destination geometry under cursor', { tone: 'warn' });
-              return false;
-            }
-            this.accuDrawMoveCmd.lockTentativeTarget(destSnap.point, ev.clientX, ev.clientY);
-            this.tentativeSnap.showReticle(destSnap.point, destSnap.type, { variant: 'target', fadeHoldSec: 0, fadeDurSec: 0 });
-            this.showToast(`⌖ TARGET [${destSnap.type.toUpperCase()}] Locked  •  LMB: Place  •  RMB: Reset`, {
-              tone: 'tentative',
-              sticky: true
-            });
-            return true;
-          }
-
-          if (this.getCadPaused()) return false;
-
-          const curManip = this.activeManipulator;
-          if (curManip?.isPlacing?.() && typeof curManip.handleTentativeChord === 'function') {
-            return curManip.handleTentativeChord(ev);
-          }
-
-          this.ensureAccuDrawObjectTools().catch(() => {});
-
-          const snap = this.tentativeSnap.snapAtClientXY(ev.clientX, ev.clientY);
-          if (!snap) {
-            this.pendingTentative = null;
-            this.tentativeSnap.hideReticle();
-            this.showToast('⌖ Tentative failed: nothing under cursor to snap to', { tone: 'warn' });
-            return false;
-          }
-
-          const hitObj = snap.mesh;
-          if (this.isBackgroundMesh(hitObj)) {
-            this.pendingTentative = { snap, isArch: true, hitObj };
-            this.tentativeSnap.showReticle(snap.point, snap.type, { variant: 'anchor', fadeHoldSec: 0, fadeDurSec: 0 });
-            if (typeof globalThis.ViewDepth3D !== 'undefined') {
-              globalThis.ViewDepth3D.setViewDepth(snap.point, { camera: this.app.camera, controls: this.app.controls });
-            }
-            this.showToast(`⌖ [${snap.type.toUpperCase()}] Background  •  LMB: Confirm View Depth  •  RMB: Reset`, {
-              tone: 'tentative',
-              sticky: true
-            });
-            return true;
-          }
-
-          const customTent = this.onResolveTentative ? this.onResolveTentative(hitObj, snap) : null;
-          if (customTent && customTent.target) {
-            this.pendingTentative = { snap, ...customTent, hitObj };
-            this.highlightPickedObject(customTent.highlightObj || customTent.target);
-            this.tentativeSnap.showReticle(snap.point, snap.type, { variant: 'anchor', fadeHoldSec: 0, fadeDurSec: 0 });
-            const lbl = customTent.label || customTent.target.userData?.roomPropLabel || customTent.target.name || 'Target';
-            this.showToast(`⌖ [${snap.type.toUpperCase()}] ${lbl}  •  LMB: Accept & Start AccuDraw  •  RMB: Reset`, {
-              tone: 'tentative',
-              sticky: true
-            });
-            return true;
-          }
-
-          const resolved = this.resolveTarget(hitObj);
-          if (!resolved) {
-            this.pendingTentative = null;
-            this.tentativeSnap.hideReticle();
-            return false;
-          }
-
-          this.pendingTentative = { snap, target: resolved, hitObj };
-          this.highlightPickedObject(hitObj);
-          this.tentativeSnap.showReticle(snap.point, snap.type, { variant: 'anchor', fadeHoldSec: 0, fadeDurSec: 0 });
-          const lbl = resolved.userData?.roomPropLabel || resolved.name || 'Object';
-          this.showToast(`⌖ [${snap.type.toUpperCase()}] ${lbl}  •  LMB: Accept & Start AccuDraw  •  RMB: Reset`, {
-            tone: 'tentative',
-            sticky: true
+        if (typeof globalThis.TentativeSnap3D !== 'undefined') {
+          this.tentativeSnap = new globalThis.TentativeSnap3D(THREE, this.app.scene, {
+            camera: this.app.camera, domElement: dom
           });
-          return true;
-        }
-      });
 
-      const onPendingDown = (e) => {
-        if (e.target?.closest?.('#accudraw-manip-hud, .uw-dialog, button, input, select, textarea')) return;
-        if ((e.buttons & 3) === 3) return;
-        if (this.getCadPaused() && this.accuDrawActiveTool === 'moveObj' && e.button === 2) {
-          cadRmbDown = { x: e.clientX, y: e.clientY };
-          return;
-        }
-        if (!this.pendingTentative) return;
-        if (e.button === 0) {
-          pendingAcceptDown = { x: e.clientX, y: e.clientY };
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        } else if (e.button === 2) {
-          pendingResetDown = { x: e.clientX, y: e.clientY };
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      };
+          const cleanupChord = globalThis.TentativeSnap3D.attachChordHandler(dom, {
+            camera: this.app.camera,
+            controls: this.app.controls,
+            isManipDragging: () => Boolean(this.activeManipulator?.isDragging?.()),
+            hasManipMoved: () => Boolean(this.activeManipulator?.hasMoved?.()),
+            cancelManipMicroDrag: () => { this.activeManipulator?.cancelMicroDrag?.(); },
+            onDragChord: (ev) => {
+              pendingAcceptDown = null; pendingResetDown = null;
+              return this.activeManipulator?.handleDragChord ? this.activeManipulator.handleDragChord(ev) : false;
+            },
+            onChord: (ev) => {
+              pendingAcceptDown = null; pendingResetDown = null; cadRmbDown = null;
+              dom._lunoSuppressMouseUntil = performance.now() + 320;
+              if (this.getCadPaused() && this.accuDrawActiveTool === 'moveObj' && this.accuDrawMoveCmd?.isMidAction?.()) {
+                const destSnap = this.tentativeSnap.snapAtClientXY(ev.clientX, ev.clientY, { excludeObject: this.selectedObject || null });
+                if (!destSnap) {
+                  this.tentativeSnap.hideReticle();
+                  this.showToast('⌖ Tentative failed: no destination geometry under cursor', { tone: 'warn' });
+                  return false;
+                }
+                this.accuDrawMoveCmd.lockTentativeTarget(destSnap.point, ev.clientX, ev.clientY);
+                this.tentativeSnap.showReticle(destSnap.point, destSnap.type, { variant: 'target', fadeHoldSec: 0, fadeDurSec: 0 });
+                this.showToast(`⌖ TARGET [${destSnap.type.toUpperCase()}] Locked  •  LMB: Place  •  RMB: Reset`, { tone: 'tentative', sticky: true });
+                return true;
+              }
+              if (this.getCadPaused()) return false;
+              const curManip = this.activeManipulator;
+              if (curManip?.isPlacing?.() && typeof curManip.handleTentativeChord === 'function') {
+                return curManip.handleTentativeChord(ev);
+              }
+              this.ensureAccuDrawObjectTools().catch(() => {});
 
-      const onPendingUp = (e) => {
-        if (e.button === 2 && cadRmbDown) {
-          const d = Math.hypot(e.clientX - cadRmbDown.x, e.clientY - cadRmbDown.y);
-          cadRmbDown = null;
-          if (d <= 6 && this.getCadPaused() && this.accuDrawActiveTool === 'moveObj') {
-            suppressTentContextUntil = performance.now() + 550;
-            this._suppressNextClickUntil = performance.now() + 280;
-            this.accuDrawMoveCmd?.reset?.();
-            this.activateAccuDrawObjectTool('orbit');
-            e.stopImmediatePropagation();
-            e.preventDefault();
-            this.showToast('↺ Reset: Cancelled AccuDraw move', { tone: 'warn', durationMs: 1800 });
-            return;
-          }
-        }
+              const snap = this.tentativeSnap.snapAtClientXY(ev.clientX, ev.clientY);
+              if (!snap) {
+                this.pendingTentative = null;
+                this.tentativeSnap.hideReticle();
+                this.showToast('⌖ Tentative failed: nothing under cursor to snap to', { tone: 'warn' });
+                return false;
+              }
 
-        if (e.button === 0 && pendingAcceptDown) {
-          const down = pendingAcceptDown;
-          pendingAcceptDown = null;
-          if (!this.pendingTentative) return;
-          const pt = this.pendingTentative;
-          this.pendingTentative = null;
-          this.tentativeSnap?.hideReticle();
-          this._suppressNextClickUntil = performance.now() + 280;
-          e.stopImmediatePropagation();
-          e.preventDefault();
+              const hitObj = snap.mesh;
+              if (this.isBackgroundMesh(hitObj)) {
+                this.pendingTentative = { snap, isArch: true, hitObj };
+                this.tentativeSnap.showReticle(snap.point, snap.type, { variant: 'anchor', fadeHoldSec: 0, fadeDurSec: 0 });
+                globalThis.ViewDepth3D?.setViewDepth?.(snap.point, { camera: this.app.camera, controls: this.app.controls });
+                this.showToast(`⌖ [${snap.type.toUpperCase()}] Background  •  LMB: Confirm View Depth  •  RMB: Reset`, { tone: 'tentative', sticky: true });
+                return true;
+              }
 
-          if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 16) return;
+              const resolved = this.resolveTarget(hitObj);
+              const capTent = globalThis.ScenePropKit?.getCapabilities?.(resolved)?.onResolveTentative?.(hitObj, snap, this);
+              const customTent = capTent || (this.onResolveTentative ? this.onResolveTentative(hitObj, snap) : null);
+              if (customTent && customTent.target) {
+                this.pendingTentative = { snap, ...customTent, hitObj };
+                this.highlightPickedObject(customTent.highlightObj || customTent.target);
+                this.tentativeSnap.showReticle(snap.point, snap.type, { variant: 'anchor', fadeHoldSec: 0, fadeDurSec: 0 });
+                const lbl = customTent.label || customTent.target.userData?.roomPropLabel || customTent.target.name || 'Target';
+                this.showToast(`⌖ [${snap.type.toUpperCase()}] ${lbl}  •  LMB: Accept & Start AccuDraw  •  RMB: Reset`, { tone: 'tentative', sticky: true });
+                return true;
+              }
 
-          if (pt.isArch) {
-            if (typeof globalThis.ViewDepth3D !== 'undefined') {
-              globalThis.ViewDepth3D.setViewDepth(pt.snap.point, { camera: this.app.camera, controls: this.app.controls });
+              if (!resolved) { this.pendingTentative = null; this.tentativeSnap.hideReticle(); return false; }
+              this.pendingTentative = { snap, target: resolved, hitObj };
+              this.highlightPickedObject(hitObj);
+              this.tentativeSnap.showReticle(snap.point, snap.type, { variant: 'anchor', fadeHoldSec: 0, fadeDurSec: 0 });
+              const lbl = resolved.userData?.roomPropLabel || resolved.name || 'Object';
+              this.showToast(`⌖ [${snap.type.toUpperCase()}] ${lbl}  •  LMB: Accept & Start AccuDraw  •  RMB: Reset`, { tone: 'tentative', sticky: true });
+              return true;
             }
-            this.showToast(`⌖ View Depth set (${pt.snap.point.x.toFixed(2)}, ${pt.snap.point.y.toFixed(2)}, ${pt.snap.point.z.toFixed(2)})`, { tone: 'success' });
-            return;
+          });
+
+          const onPendingDown = (e) => {
+            if (e.target?.closest?.('#accudraw-manip-hud, .uw-dialog, button, input, select, textarea')) return;
+            if ((e.buttons & 3) === 3) return;
+            if (this.getCadPaused() && this.accuDrawActiveTool === 'moveObj' && e.button === 2) {
+              cadRmbDown = { x: e.clientX, y: e.clientY };
+              dom._lunoSuppressMouseUntil = performance.now() + 320;
+              return;
+            }
+            if (!this.pendingTentative) return;
+            if (e.button === 0) {
+              pendingAcceptDown = { x: e.clientX, y: e.clientY };
+              dom._lunoSuppressMouseUntil = performance.now() + 320;
+              e.stopImmediatePropagation(); e.preventDefault();
+            } else if (e.button === 2) {
+              pendingResetDown = { x: e.clientX, y: e.clientY };
+              dom._lunoSuppressMouseUntil = performance.now() + 320;
+              e.stopImmediatePropagation(); e.preventDefault();
+            }
+          };
+
+          const onPendingUp = (e) => {
+            if (e.button === 2 && cadRmbDown) {
+              const d = Math.hypot(e.clientX - cadRmbDown.x, e.clientY - cadRmbDown.y);
+              cadRmbDown = null;
+              if (d <= 6 && this.getCadPaused() && this.accuDrawActiveTool === 'moveObj') {
+                suppressTentContextUntil = performance.now() + 550;
+                dom._lunoSuppressMouseUntil = performance.now() + 320;
+                this._suppressNextClickUntil = performance.now() + 280;
+                this.accuDrawMoveCmd?.reset?.();
+                this.activateAccuDrawObjectTool('orbit');
+                e.stopImmediatePropagation(); e.preventDefault();
+                this.showToast('↺ Reset: Cancelled AccuDraw move', { tone: 'warn', durationMs: 1800 });
+                return;
+              }
+            }
+            if (e.button === 0 && pendingAcceptDown) {
+              const down = pendingAcceptDown; pendingAcceptDown = null;
+              if (!this.pendingTentative) return;
+              const pt = this.pendingTentative; this.pendingTentative = null;
+              this.tentativeSnap?.hideReticle();
+              dom._lunoSuppressMouseUntil = performance.now() + 320;
+              this._suppressNextClickUntil = performance.now() + 280;
+              e.stopImmediatePropagation(); e.preventDefault();
+              if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 16) return;
+              if (pt.isArch) {
+                globalThis.ViewDepth3D?.setViewDepth?.(pt.snap.point, { camera: this.app.camera, controls: this.app.controls });
+                this.showToast(`⌖ View Depth set (${pt.snap.point.x.toFixed(2)}, ${pt.snap.point.y.toFixed(2)}, ${pt.snap.point.z.toFixed(2)})`, { tone: 'success' });
+                return;
+              }
+              pt.onAccept?.();
+              this.startAccuDrawMoveFromPoint(pt.target, pt.snap.point);
+              return;
+            }
+            if (e.button === 2 && pendingResetDown) {
+              pendingResetDown = null;
+              suppressTentContextUntil = performance.now() + 550;
+              dom._lunoSuppressMouseUntil = performance.now() + 320;
+              this.pendingTentative = null;
+              this.tentativeSnap?.hideReticle();
+              e.stopImmediatePropagation(); e.preventDefault();
+              this.showToast('↺ Reset: Tentative point cleared', { tone: 'warn', durationMs: 1600 });
+            }
+          };
+
+          const onPendingCtx = (e) => {
+            if (performance.now() < suppressTentContextUntil) { e.preventDefault(); e.stopPropagation(); }
+          };
+          dom.addEventListener('pointerdown', onPendingDown, true);
+          dom.addEventListener('contextmenu', onPendingCtx, true);
+          window.addEventListener('pointerup', onPendingUp, true);
+          this._cleanupFns.push(() => {
+            dom.removeEventListener('pointerdown', onPendingDown, true);
+            dom.removeEventListener('contextmenu', onPendingCtx, true);
+            window.removeEventListener('pointerup', onPendingUp, true);
+            cleanupChord();
+            this.tentativeSnap?.dispose?.();
+            this.tentativeSnap = null;
+            this.pendingTentative = null;
+          });
+        }
+
+        let downPos = null;
+        const onPointerDown = (e) => {
+          if (e.button !== 0 || (e.buttons & 3) === 3 || this.pendingTentative) return;
+          if (performance.now() < this._suppressNextClickUntil || this.getCadPaused()) return;
+          let controlSnap = null;
+          const preHit = this.pickFrontmostHit(e.clientX, e.clientY);
+          if (preHit && !this.isBackgroundMesh(preHit.object)) {
+            const res = this.resolveTarget(preHit.object);
+            const caps = globalThis.ScenePropKit?.getCapabilities?.(res);
+            if (caps?.captureControlState) controlSnap = { target: res, state: caps.captureControlState() };
           }
+          downPos = { x: e.clientX, y: e.clientY, controlSnap };
+        };
 
-          if (typeof pt.onAccept === 'function') pt.onAccept();
-          this.startAccuDrawMoveFromPoint(pt.target, pt.snap.point);
-          return;
-        }
-
-        if (e.button === 2 && pendingResetDown) {
-          pendingResetDown = null;
-          suppressTentContextUntil = performance.now() + 550;
-          this.pendingTentative = null;
-          this.tentativeSnap?.hideReticle();
-          e.stopImmediatePropagation();
-          e.preventDefault();
-          this.showToast('↺ Reset: Tentative point cleared', { tone: 'warn', durationMs: 1600 });
-        }
-      };
-
-      const onPendingCtx = (e) => {
-        if (performance.now() < suppressTentContextUntil) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      };
-
-      dom.addEventListener('pointerdown', onPendingDown, true);
-      dom.addEventListener('contextmenu', onPendingCtx, true);
-      window.addEventListener('pointerup', onPendingUp, true);
-
-      this._cleanupFns.push(() => {
-        dom.removeEventListener('pointerdown', onPendingDown, true);
-        dom.removeEventListener('contextmenu', onPendingCtx, true);
-        window.removeEventListener('pointerup', onPendingUp, true);
-        cleanupChord();
-        this.tentativeSnap?.dispose?.();
-        this.tentativeSnap = null;
-        this.pendingTentative = null;
-      });
-    }
-
-    let downPos = null;
-    const onPointerDown = (e) => {
-      if (e.button !== 0 || (e.buttons & 3) === 3 || this.pendingTentative) return;
-      if (performance.now() < this._suppressNextClickUntil) return;
-      if (this.getCadPaused()) return;
-      downPos = { x: e.clientX, y: e.clientY };
-    };
-
-    const onDblClick = (e) => {
-      if (!this.app?.camera || this.getCadPaused()) return;
-      const frontHit = this.pickFrontmostHit(e.clientX, e.clientY);
-      if (!frontHit || this.isBackgroundMesh(frontHit.object)) return;
-      const resolved = this.resolveTarget(frontHit.object);
-      this.selectedObject = resolved;
-      this.highlightPickedObject(frontHit.object);
-      this.onFlyTo?.(resolved || frontHit.object);
-    };
-
-    const onPointerUp = (e) => {
-      if (e.button !== 0 || !downPos) return;
-      const dx = e.clientX - downPos.x;
-      const dy = e.clientY - downPos.y;
-      downPos = null;
-      if (performance.now() < this._suppressNextClickUntil) return;
-      if (dx * dx + dy * dy > 36) return;
-      if (this.getCadPaused()) return;
-
-      const frontHit = this.pickFrontmostHit(e.clientX, e.clientY);
-
-      if (this.flyInspectArmed) {
-        if (frontHit) {
+        const onDblClick = (e) => {
+          if (!this.app?.camera || this.getCadPaused() || e.defaultPrevented || e._lunoControlHandled) return;
+          const frontHit = this.pickFrontmostHit(e.clientX, e.clientY);
+          if (!frontHit || this.isBackgroundMesh(frontHit.object)) return;
+          const resolved = this.resolveTarget(frontHit.object);
+          if (globalThis.ScenePropKit?.isInteractiveControlMesh?.(frontHit.object, resolved)) return;
+          this.selectedObject = resolved;
           this.highlightPickedObject(frontHit.object);
-          this.onFlyTo?.(frontHit.object);
-        }
-        this.armFlyInspect(false);
-        return;
-      }
+          const caps = globalThis.ScenePropKit?.getCapabilities?.(resolved);
+          if (caps?.onZoom) caps.onZoom(this);
+          else this.onFlyTo?.(resolved || frontHit.object, caps?.cameraHint ? { cameraHint: caps.cameraHint } : undefined);
+        };
 
-      if (this.pivotArmed || e.altKey) {
-        this.pickPivotFromClientXY(e.clientX, e.clientY);
-        return;
-      }
+        const completeSelection = (frontHit, e, resolved) => {
+          const hitObj = frontHit.object;
+          const hitPt = frontHit.point ? frontHit.point.clone() : null;
+          const caps = globalThis.ScenePropKit?.getCapabilities?.(resolved);
 
-      if (!frontHit || this.isBackgroundMesh(frontHit.object)) {
-        this.pendingGroupSource = null;
-        this.selectedObject = null;
-        this.clearMultiSelection();
-        this.detachManipulator();
-        this.hideContextBar();
-        return;
-      }
+          if (e.ctrlKey || e.metaKey) {
+            this.highlightPickedObject(hitObj);
+            this.toggleMultiSelect(resolved);
+            this.attachManipulator(resolved, { hitPoint: hitPt });
+            this.showContextBar({
+              title: resolved?.userData?.roomPropLabel || resolved?.name || 'Object',
+              onZoom: () => this.onFlyTo?.(resolved),
+              onCenter: () => this.pickPivotFromClientXY(e.clientX, e.clientY),
+              midiLabel: this.onOpenMoveMidi ? '🎛️ Move 3D' : null,
+              onMidi: this.onOpenMoveMidi ? () => this.onOpenMoveMidi(resolved, caps) : null
+            });
+            return;
+          }
 
-      const hitObj = frontHit.object;
-      const hitPt = frontHit.point ? frontHit.point.clone() : null;
+          if (this.pendingGroupSource) {
+            const src = this.pendingGroupSource;
+            this.pendingGroupSource = null;
+            const grouped = this.groupTwoObjects(src, resolved);
+            if (grouped) {
+              this.attachManipulator(grouped, { hitPoint: hitPt });
+              this.onOpenMoveMidi?.(grouped);
+              this.showContextBar({
+                title: `📦 ${grouped.userData.roomPropLabel}`,
+                onZoom: () => this.onFlyTo?.(grouped),
+                onCenter: () => this.pickPivotFromClientXY(e.clientX, e.clientY),
+                midiLabel: this.onOpenMoveMidi ? '🎛️ Move Group' : null,
+                onMidi: this.onOpenMoveMidi ? () => this.onOpenMoveMidi(grouped) : null
+              });
+              return;
+            }
+          }
 
-      if (e.ctrlKey || e.metaKey) {
-        const target = this.resolveTarget(hitObj);
-        this.highlightPickedObject(hitObj);
-        this.toggleMultiSelect(target);
-        this.attachManipulator(target, { hitPoint: hitPt });
-        this.showContextBar({
-          title: target?.userData?.roomPropLabel || target?.name || 'Object',
-          onZoom: () => this.onFlyTo?.(target),
-          onCenter: () => this.pickPivotFromClientXY(e.clientX, e.clientY),
-          midiLabel: this.onOpenMoveMidi ? '🎛️ Move 3D' : null,
-          onMidi: this.onOpenMoveMidi ? () => this.onOpenMoveMidi(target) : null
-        });
-        return;
-      }
+          if (this.onSelectHit && this.onSelectHit(frontHit, e, this) === true) return;
+          if (caps?.onSelect && caps.onSelect(frontHit, e, this, resolved) === true) return;
 
-      if (this.pendingGroupSource) {
-        const src = this.pendingGroupSource;
-        this.pendingGroupSource = null;
-        const targetB = this.resolveTarget(hitObj);
-        const grouped = this.groupTwoObjects(src, targetB);
-        if (grouped) {
-          this.attachManipulator(grouped, { hitPoint: hitPt });
-          this.onOpenMoveMidi?.(grouped);
+          this.selectedObject = resolved;
+          this.highlightPickedObject(hitObj);
+          this.attachManipulator(resolved, { hitPoint: hitPt });
+          this.onOpenMoveMidi?.(resolved, caps);
+          const lbl = resolved?.userData?.roomPropLabel || resolved?.name || 'Object';
           this.showContextBar({
-            title: `📦 ${grouped.userData.roomPropLabel}`,
-            onZoom: () => this.onFlyTo?.(grouped),
+            title: caps?.contextTitle || `📦 ${lbl}`,
+            zoomLabel: caps?.zoomLabel,
+            onZoom: () => (caps?.onZoom ? caps.onZoom(this) : this.onFlyTo?.(resolved || hitObj, caps?.cameraHint ? { cameraHint: caps.cameraHint } : undefined)),
             onCenter: () => this.pickPivotFromClientXY(e.clientX, e.clientY),
-            midiLabel: this.onOpenMoveMidi ? '🎛️ Move Group' : null,
-            onMidi: this.onOpenMoveMidi ? () => this.onOpenMoveMidi(grouped) : null
+            midiLabel: this.onOpenMoveMidi ? (caps?.midiLabel || '🎛️ Move 3D') : null,
+            onMidi: this.onOpenMoveMidi ? () => this.onOpenMoveMidi(resolved, caps) : null,
+            extras: typeof caps?.contextActions === 'function' ? caps.contextActions(this, resolved) : caps?.contextActions
           });
-          return;
-        }
+        };
+
+        const onPointerUp = (e) => {
+          if (e.button !== 0 || !downPos) return;
+          const dx = e.clientX - downPos.x;
+          const dy = e.clientY - downPos.y;
+          const snap = downPos.controlSnap;
+          downPos = null;
+          if (performance.now() < this._suppressNextClickUntil || e.defaultPrevented || e._lunoControlHandled) return;
+          if (dx * dx + dy * dy > 36 || this.getCadPaused()) return;
+
+          const frontHit = this.pickFrontmostHit(e.clientX, e.clientY);
+          if (this.flyInspectArmed) {
+            if (frontHit) { this.highlightPickedObject(frontHit.object); this.onFlyTo?.(frontHit.object); }
+            this.armFlyInspect(false);
+            return;
+          }
+          if (this.pivotArmed || e.altKey) { this.pickPivotFromClientXY(e.clientX, e.clientY); return; }
+          if (!frontHit || this.isBackgroundMesh(frontHit.object)) {
+            this.pendingGroupSource = null; this.selectedObject = null;
+            this.clearMultiSelection(); this.detachManipulator(); this.hideContextBar();
+            return;
+          }
+
+          const resolved = this.resolveTarget(frontHit.object);
+          if (globalThis.ScenePropKit?.isInteractiveControlMesh?.(frontHit.object, resolved)) return;
+
+          const caps = globalThis.ScenePropKit?.getCapabilities?.(resolved);
+          if (caps?.isControlHit?.(frontHit)) {
+            if (frontHit.object.userData) frontHit.object.userData.isInteractiveControl = true;
+            return;
+          }
+
+          if (snap && snap.target === resolved && typeof caps?.didControlConsumeClick === 'function') {
+            setTimeout(() => {
+              if (e.defaultPrevented || e._lunoControlHandled || caps.didControlConsumeClick(snap.state)) {
+                if (frontHit.object.userData) frontHit.object.userData.isInteractiveControl = true;
+                return;
+              }
+              completeSelection(frontHit, e, resolved);
+            }, 0);
+            return;
+          }
+
+          completeSelection(frontHit, e, resolved);
+        };
+
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape') {
+            if (this.pendingTentative) {
+              this.pendingTentative = null; this.tentativeSnap?.hideReticle();
+              this.showToast('↺ Cancelled Tentative Point', { tone: 'warn', durationMs: 1400 });
+            }
+            this.pendingGroupSource = null; this.clearMultiSelection();
+            if (!this.activeManipulator?.isDragging?.() && !this.activeManipulator?.isPlacing?.()) this.detachManipulator();
+            if (this.pivotArmed) this.armSetDepth(false);
+            if (this.flyInspectArmed) this.armFlyInspect(false);
+            if (this.accuDrawActiveTool && this.accuDrawActiveTool !== 'orbit') {
+              this.accuDrawMoveCmd?.reset?.(); this.activateAccuDrawObjectTool('orbit');
+              this.showToast('↺ Exited AccuDraw', { tone: 'warn', durationMs: 1400 });
+            }
+            this.hideContextBar();
+          }
+        };
+
+        dom.addEventListener('pointerdown', onPointerDown);
+        dom.addEventListener('dblclick', onDblClick);
+        window.addEventListener('pointerup', onPointerUp);
+        window.addEventListener('keydown', onKeyDown);
+        this._cleanupFns.push(() => {
+          dom.removeEventListener('pointerdown', onPointerDown);
+          dom.removeEventListener('dblclick', onDblClick);
+          window.removeEventListener('pointerup', onPointerUp);
+          window.removeEventListener('keydown', onKeyDown);
+        });
+        this._initKeyScope();
       }
-
-      if (this.onSelectHit && this.onSelectHit(frontHit, e, this) === true) {
-        return;
-      }
-
-      const resolved = this.resolveTarget(hitObj);
-      this.selectedObject = resolved;
-      this.highlightPickedObject(hitObj);
-      this.attachManipulator(resolved, { hitPoint: hitPt });
-      this.onOpenMoveMidi?.(resolved);
-      const lbl = resolved?.userData?.roomPropLabel || resolved?.name || 'Object';
-      this.showContextBar({
-        title: `📦 ${lbl}`,
-        onZoom: () => this.onFlyTo?.(resolved || hitObj),
-        onCenter: () => this.pickPivotFromClientXY(e.clientX, e.clientY),
-        midiLabel: this.onOpenMoveMidi ? '🎛️ Move 3D' : null,
-        onMidi: this.onOpenMoveMidi ? () => this.onOpenMoveMidi(resolved) : null
-      });
-    };
-
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (this.pendingTentative) {
-          this.pendingTentative = null;
-          this.tentativeSnap?.hideReticle();
-          this.showToast('↺ Cancelled Tentative Point', { tone: 'warn', durationMs: 1400 });
-        }
-        this.pendingGroupSource = null;
-        this.clearMultiSelection();
-        if (!this.activeManipulator?.isDragging?.() && !this.activeManipulator?.isPlacing?.()) {
-          this.detachManipulator();
-        }
-        if (this.pivotArmed) this.armSetDepth(false);
-        if (this.flyInspectArmed) this.armFlyInspect(false);
-        if (this.accuDrawActiveTool && this.accuDrawActiveTool !== 'orbit') {
-          this.accuDrawMoveCmd?.reset?.();
-          this.activateAccuDrawObjectTool('orbit');
-          this.showToast('↺ Exited AccuDraw', { tone: 'warn', durationMs: 1400 });
-        }
-        this.hideContextBar();
-      }
-    };
-
-    dom.addEventListener('pointerdown', onPointerDown);
-    dom.addEventListener('dblclick', onDblClick);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('keydown', onKeyDown);
-
-    this._cleanupFns.push(() => {
-      dom.removeEventListener('pointerdown', onPointerDown);
-      dom.removeEventListener('dblclick', onDblClick);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('keydown', onKeyDown);
-    });
-
-    this._initKeyScope();
-  }
-
   update(dtSec = 0.016) {
-    if (this.tentativeSnap) this.tentativeSnap.update(dtSec);
-    if (this.activeManipulator) this.activeManipulator.update(dtSec);
-    if (this.transientOutlineFX) this.transientOutlineFX.update(dtSec);
+      if (this.tentativeSnap) this.tentativeSnap.update(dtSec);
+      if (this.activeManipulator) this.activeManipulator.update(dtSec);
+      if (this.transientOutlineFX) this.transientOutlineFX.update(dtSec);
+      if (this.accuDrawSlice?.isActive?.()) {
+        this.accuDrawSlice.accuDraw?.syncScaleToView?.(this.app?.camera);
+      }
 
-    if (this.pivotAnim && this.app?.controls) {
-      this.pivotAnim.elapsed += dtSec;
-      const rawT = Math.min(1, this.pivotAnim.elapsed / this.pivotAnim.duration);
-      const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
-      this.app.controls.target.lerpVectors(this.pivotAnim.startTarget, this.pivotAnim.endTarget, t);
-      this.app.controls.update();
-      if (rawT >= 1) this.pivotAnim = null;
-    }
+      if (this.pivotAnim && this.app?.controls) {
+        this.pivotAnim.elapsed += dtSec;
+        const rawT = Math.min(1, this.pivotAnim.elapsed / this.pivotAnim.duration);
+        const t = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+        this.app.controls.target.lerpVectors(this.pivotAnim.startTarget, this.pivotAnim.endTarget, t);
+        this.app.controls.update();
+        if (rawT >= 1) this.pivotAnim = null;
+      }
 
-    if (this.pivotMarkerObj?.group?.visible) {
-      this.pivotMarkerTimer -= dtSec;
-      if (this.pivotMarkerTimer <= 0) {
-        this.pivotMarkerObj.group.visible = false;
-      } else {
-        this.pivotMarkerObj.group.scale.setScalar(0.85 + 0.3 * Math.sin(performance.now() * 0.012));
+      if (this.pivotMarkerObj?.group?.visible) {
+        this.pivotMarkerTimer -= dtSec;
+        if (this.pivotMarkerTimer <= 0) {
+          this.pivotMarkerObj.group.visible = false;
+        } else {
+          this.pivotMarkerObj.group.scale.setScalar(0.85 + 0.3 * Math.sin(performance.now() * 0.012));
+        }
       }
     }
-  }
-
   highlightPickedObject(obj) {
     if (!obj || !this.app?.THREE || !this.app?.scene) return;
     if (typeof globalThis.SelectionOutlineFX !== 'undefined') {
@@ -857,148 +825,156 @@ class SceneObjectInteractor {
   }
 
   detachManipulator() {
-    if (this.activeManipulator) {
-      const old = this.activeManipulator;
-      this.activeManipulator = null;
-      old.dispose();
-    }
-  }
-
-  attachManipulator(targetObj, opts = {}) {
-    this.detachManipulator();
-    const THREE = this.app?.THREE;
-    const dom = this.app?.renderer?.domElement;
-    const Manip = globalThis.AccuDrawManipulator;
-    if (!targetObj || !THREE || !dom || !this.app?.camera || !Manip) return null;
-
-    const root = this.getRootGroup();
-    const wallIds = this.getWallPropIds();
-    const propId = targetObj.userData?.glbPropId;
-    const roomPropId = targetObj.userData?.roomPropId;
-    const objHints = targetObj.userData?.accuDrawHints || {};
-
-    let defaultPlane = objHints.defaultPlane || 'top';
-    let planeBias = objHints.planeBias || { y: 0.55 };
-    let surfaceKind = objHints.surfaceKind || 'floor';
-
-    if (wallIds.zWall.has(propId) || wallIds.zWall.has(roomPropId)) {
-      defaultPlane = 'front';
-      planeBias = { z: 0.65 };
-      surfaceKind = 'wall';
-    } else if (wallIds.xWall.has(propId) || wallIds.xWall.has(roomPropId)) {
-      defaultPlane = 'side';
-      planeBias = { x: 0.65 };
-      surfaceKind = 'wall';
-    }
-
-    const isFloorHuman = Boolean(targetObj.userData?.humanInstance?._variantKey === 'floor');
-    const label = targetObj.userData?.roomPropLabel || targetObj.name || 'Object';
-    const baseMinY = isFloorHuman ? 0.0 : (opts.groundY !== undefined ? opts.groundY : 0.0);
-    const gravityAware = objHints.gravityAware !== undefined
-      ? objHints.gravityAware
-      : (!targetObj.userData?.isSupportSurface && opts.disableGravity !== true);
-    const surfReg = globalThis.SupportSurface3D?.shared || null;
-
-    const allowed = Array.isArray(opts.allowedModes) ? opts.allowedModes : ['planeFlip', 'dial', 'scale'];
-    const prefMode = allowed.includes(this.preferredManipMode) ? this.preferredManipMode : 'planeFlip';
-
-    const syncSideEffects = (fullSave = false) => {
-      this.onObjectTransformChanged?.(targetObj, fullSave);
-      if (fullSave) this.recordEdit(targetObj);
-      this.updateMultiSelectionBoxes();
-    };
-
-    const extraActions = [
-      { id: 'drop', label: surfaceKind === 'wall' ? '🧲 Wall Seat' : '⬇ Seat', onClick: (m) => { m.dropToGround(); syncSideEffects(true); } },
-      { id: 'zoom', label: '🔍 Zoom', onClick: () => this.onFlyTo?.(targetObj) },
-      ...(Array.isArray(opts.extraActions) ? opts.extraActions : [])
-    ];
-
-    this.activeManipulator = Manip.attach({
-      THREE,
-      scene: this.app.scene,
-      camera: this.app.camera,
-      domElement: dom,
-      renderer: this.app.renderer,
-      controls: this.app.controls
-    }, targetObj, {
-      mode: prefMode,
-      allowedModes: allowed,
-      frameMode: opts.frameMode || this.preferredFrameMode || 'world',
-      env: this.env,
-      defaultPlane,
-      planeBias,
-      surfaceKind,
-      hitPoint: opts.hitPoint || null,
-      multiAxisDial: false,
-      handleHitsOnly: Boolean(opts.handleHitsOnly),
-      allowBodyDrag: opts.allowBodyDrag !== false,
-      popToCursorOnDisc: false,
-      idleDismissSec: 0,
-      discRadius: opts.discRadius || 0.14,
-      dialRadius: opts.dialRadius || 0.22,
-      gravityAware,
-      topUpOnSurface: gravityAware && surfaceKind !== 'wall',
-      supportSurfaceRegistry: surfReg,
-      carrySupportedProps: true,
-      onCarriedMoved: (carriedObj, fullSave) => {
-        this.onObjectTransformChanged?.(carriedObj, Boolean(fullSave));
-        if (fullSave) this.recordEdit(carriedObj);
-      },
-      keepGrounded: isFloorHuman,
-      groundY: baseMinY,
-      hierarchyRoot: root,
-      lastPickedLeaf: this.lastPickedLeaf || null,
-      showHud: true,
-      hudTitle: `🧭 ${opts.hudTitle || label}`,
-      extraActions,
-      onFrameModeChanged: (fm) => {
-        this.preferredFrameMode = fm;
-        this.updateMultiSelectionBoxes();
-      },
-      onModeChanged: (m) => { this.preferredManipMode = m; },
-      onStepHierarchy: (dir, curObj) => {
-        if (dir === 'up') this.stepSelectionParent(curObj);
-        else this.stepSelectionChild(curObj);
-      },
-      onSelectHierarchyNode: (node) => {
-        if (!node) return;
-        this.selectedObject = node;
-        this.attachManipulator(node);
-      },
-      onGroupAction: (curObj) => {
-        if (curObj.userData?.isCustomGroup) {
-          const next = this.ungroupOrToggleParts(curObj);
-          if (next) this.showContextBar({ title: `📦 ${next.userData?.roomPropLabel || next.name || 'Item'}` });
-        } else {
-          this.pendingGroupSource = curObj;
-          this.onFeedback?.('🔗 Click a second object in the 3D scene to group with this one...');
-        }
-      },
-      onMaterialAction: (curObj) => {
-        globalThis.MaterialStudio3D?.openDialog(
-          { THREE, scene: this.app.scene, camera: this.app.camera, renderer: this.app.renderer, env: this.env },
-          curObj
-        );
-      },
-      onDragStart: (info) => { opts.onDragStart?.(info); },
-      onDragMove: (info) => {
-        opts.onDragMove?.(info);
-        syncSideEffects(false);
-      },
-      onDragEnd: (info) => {
-        opts.onDragEnd?.(info);
-        syncSideEffects(true);
-      },
-      onDismiss: () => {
+      if (this.activeManipulator) {
+        const old = this.activeManipulator;
         this.activeManipulator = null;
-        opts.onDismiss?.();
+        old.dispose();
       }
-    });
+    }
+  attachManipulator(targetObj, opts = {}) {
+        this.detachManipulator();
+        const THREE = this.app?.THREE;
+        const dom = this.app?.renderer?.domElement;
+        const Manip = globalThis.AccuDrawManipulator;
+        if (!targetObj || !THREE || !dom || !this.app?.camera || !Manip) return null;
 
-    return this.activeManipulator;
-  }
+        if (this.accuDrawActiveTool && this.accuDrawActiveTool !== 'orbit') {
+          this.activateAccuDrawObjectTool('orbit');
+        }
 
+        const root = this.getRootGroup();
+        const wallIds = this.getWallPropIds();
+        const propId = targetObj.userData?.glbPropId;
+        const roomPropId = targetObj.userData?.roomPropId;
+        const objHints = targetObj.userData?.accuDrawHints || {};
+        const caps = globalThis.ScenePropKit?.getCapabilities?.(targetObj) || null;
+        const capHints = caps?.manipulatorHints || {};
+
+        let defaultPlane = capHints.defaultPlane || objHints.defaultPlane || 'top';
+        let planeBias = capHints.planeBias || objHints.planeBias || { y: 0.55 };
+        let surfaceKind = capHints.surfaceKind || objHints.surfaceKind || 'floor';
+
+        if (wallIds.zWall.has(propId) || wallIds.zWall.has(roomPropId)) {
+          defaultPlane = 'front'; planeBias = { z: 0.65 }; surfaceKind = 'wall';
+        } else if (wallIds.xWall.has(propId) || wallIds.xWall.has(roomPropId)) {
+          defaultPlane = 'side'; planeBias = { x: 0.65 }; surfaceKind = 'wall';
+        }
+
+        const isFloorHuman = Boolean(targetObj.userData?.humanInstance?._variantKey === 'floor');
+        const label = targetObj.userData?.roomPropLabel || targetObj.name || 'Object';
+        const baseMinY = isFloorHuman ? 0.0 : (opts.groundY !== undefined ? opts.groundY : 0.0);
+        const gravityAware = capHints.gravityAware !== undefined
+          ? capHints.gravityAware
+          : (objHints.gravityAware !== undefined ? objHints.gravityAware : (!targetObj.userData?.isSupportSurface && opts.disableGravity !== true));
+        const surfReg = globalThis.SupportSurface3D?.shared || null;
+
+        const allowRotate = opts.allowRotate !== undefined ? opts.allowRotate
+          : (capHints.allowRotate !== undefined ? capHints.allowRotate
+          : (objHints.allowRotate !== undefined ? objHints.allowRotate : true));
+        const allowScale = opts.allowScale !== undefined ? opts.allowScale
+          : (capHints.allowScale !== undefined ? capHints.allowScale
+          : (objHints.allowScale !== undefined ? objHints.allowScale : true));
+        const allowTranslate = opts.allowTranslate !== undefined ? opts.allowTranslate
+          : (capHints.allowTranslate !== undefined ? capHints.allowTranslate
+          : (objHints.allowTranslate !== undefined ? objHints.allowTranslate : true));
+
+        const rawAllowed = Array.isArray(opts.allowedModes) ? opts.allowedModes
+          : (Array.isArray(capHints.allowedModes) ? capHints.allowedModes
+          : (Array.isArray(objHints.allowedModes) ? objHints.allowedModes : ['planeFlip', 'dial', 'scale']));
+        const allowed = rawAllowed.filter((m) => {
+          if (!allowRotate && m === 'dial') return false;
+          if (!allowScale && m === 'scale') return false;
+          if (!allowTranslate && m === 'axisGesture') return false;
+          return true;
+        });
+        if (allowed.length === 0) allowed.push('planeFlip');
+        const prefMode = allowed.includes(this.preferredManipMode) ? this.preferredManipMode : allowed[0];
+
+        const syncSideEffects = (fullSave = false) => {
+          caps?.onTransformChanged?.(targetObj, fullSave, this);
+          this.onObjectTransformChanged?.(targetObj, fullSave);
+          if (fullSave) this.recordEdit(targetObj);
+          this.updateMultiSelectionBoxes();
+        };
+
+        const extraActions = [
+          ...(allowTranslate ? [{ id: 'drop', label: surfaceKind === 'wall' ? '🧲 Wall Seat' : '⬇ Seat', onClick: (m) => { m.dropToGround(); syncSideEffects(true); } }] : []),
+          { id: 'zoom', label: '🔍 Zoom', onClick: () => (caps?.onZoom ? caps.onZoom(this) : this.onFlyTo?.(targetObj)) },
+          ...(Array.isArray(capHints.extraActions) ? capHints.extraActions : []),
+          ...(Array.isArray(opts.extraActions) ? opts.extraActions : [])
+        ];
+
+        this.activeManipulator = Manip.attach({
+          THREE, scene: this.app.scene, camera: this.app.camera, domElement: dom,
+          renderer: this.app.renderer, controls: this.app.controls
+        }, targetObj, {
+          ...objHints,
+          ...capHints,
+          mode: prefMode,
+          allowedModes: allowed,
+          allowTranslate,
+          allowRotate,
+          allowScale,
+          frameMode: opts.frameMode || this.preferredFrameMode || 'world',
+          env: this.env,
+          defaultPlane,
+          planeBias,
+          surfaceKind,
+          hitPoint: opts.hitPoint || null,
+          multiAxisDial: false,
+          handleHitsOnly: Boolean(opts.handleHitsOnly ?? capHints.handleHitsOnly),
+          allowBodyDrag: opts.allowBodyDrag !== false && capHints.allowBodyDrag !== false,
+          popToCursorOnDisc: false,
+          idleDismissSec: 0,
+          discRadius: opts.discRadius || capHints.discRadius || 0.14,
+          dialRadius: opts.dialRadius || capHints.dialRadius || 0.22,
+          gravityAware,
+          topUpOnSurface: gravityAware && surfaceKind !== 'wall',
+          supportSurfaceRegistry: surfReg,
+          carrySupportedProps: true,
+          onCarriedMoved: (carriedObj, fullSave) => {
+            globalThis.ScenePropKit?.getCapabilities?.(carriedObj)?.onTransformChanged?.(carriedObj, Boolean(fullSave), this);
+            this.onObjectTransformChanged?.(carriedObj, Boolean(fullSave));
+            if (fullSave) this.recordEdit(carriedObj);
+          },
+          keepGrounded: isFloorHuman,
+          groundY: baseMinY,
+          hierarchyRoot: root,
+          lastPickedLeaf: this.lastPickedLeaf || null,
+          showHud: true,
+          hudTitle: `🧭 ${opts.hudTitle || capHints.hudTitle || label}`,
+          extraActions,
+          onAccuDrawAction: () => {
+            this.activateAccuDrawObjectTool('moveObj');
+          },
+          onFrameModeChanged: (fm) => { this.preferredFrameMode = fm; this.updateMultiSelectionBoxes(); },
+          onModeChanged: (m) => { this.preferredManipMode = m; },
+          onStepHierarchy: (dir, curObj) => (dir === 'up' ? this.stepSelectionParent(curObj) : this.stepSelectionChild(curObj)),
+          onSelectHierarchyNode: (node) => { if (node) { this.selectedObject = node; this.attachManipulator(node); } },
+          onGroupAction: (curObj) => {
+            if (curObj.userData?.isCustomGroup) {
+              const next = this.ungroupOrToggleParts(curObj);
+              if (next) this.showContextBar({ title: `📦 ${next.userData?.roomPropLabel || next.name || 'Item'}` });
+            } else {
+              this.pendingGroupSource = curObj;
+              this.onFeedback?.('🔗 Click a second object in the 3D scene to group with this one...');
+            }
+          },
+          onMaterialAction: (curObj) => {
+            globalThis.MaterialStudio3D?.openDialog(
+              { THREE, scene: this.app.scene, camera: this.app.camera, renderer: this.app.renderer, env: this.env },
+              curObj
+            );
+          },
+          onDragStart: (info) => { opts.onDragStart?.(info); },
+          onDragMove: (info) => { opts.onDragMove?.(info); syncSideEffects(false); },
+          onDragEnd: (info) => { opts.onDragEnd?.(info); syncSideEffects(true); },
+          onDismiss: () => { this.activeManipulator = null; opts.onDismiss?.(); }
+        });
+
+        this.onSelectionClearedOrChanged?.(targetObj);
+        return this.activeManipulator;
+      }
   applyWorldDelta(obj, dx, dy, dz) {
     const THREE = this.app?.THREE;
     if (!obj || !THREE) return;
@@ -1148,442 +1124,484 @@ class SceneObjectInteractor {
   }
 
   restoreAllTransforms() {
-    const root = this.getRootGroup();
-    if (!root || !this.app?.THREE) return 0;
+      const root = this.getRootGroup();
+      if (!root || !this.app?.THREE) return 0;
 
-    const customGroups = [];
-    root.traverse((obj) => {
-      if (obj.userData?.isCustomGroup) customGroups.push(obj);
-    });
-    for (const cg of customGroups) {
-      this.ungroupOrToggleParts(cg);
-    }
-
-    let count = 0;
-    if (typeof globalThis.ScenePropKit !== 'undefined') {
-      count = globalThis.ScenePropKit.restoreAllDefaultTransforms(root, {
-        onRestored: (obj) => this.onObjectTransformChanged?.(obj, true)
+      const customGroups = [];
+      root.traverse((obj) => {
+        if (obj.userData?.isCustomGroup) customGroups.push(obj);
       });
+      for (const cg of customGroups) {
+        this.ungroupOrToggleParts(cg);
+      }
+
+      let count = 0;
+      if (typeof globalThis.ScenePropKit !== 'undefined') {
+        count = globalThis.ScenePropKit.restoreAllDefaultTransforms(root, {
+          onRestored: (obj) => {
+            obj.userData?.capabilities?.onRestoreDefault?.(obj, this);
+            this.onObjectTransformChanged?.(obj, true);
+          }
+        });
+      }
+
+      if (typeof this.onRestoreDefaultsExtra === 'function') {
+        count += Number(this.onRestoreDefaultsExtra() || 0);
+      }
+
+      this.roomEdits = [];
+      try { localStorage.removeItem(this.storageKey); } catch (e) {}
+
+      this.pendingTentative = null;
+      this.clearMultiSelection();
+      this.detachManipulator();
+      this.hideContextBar();
+      this.tentativeSnap?.hideReticle?.();
+      this.showToast(`↺ Reset all ${count} objects to original positions & upright orientations.`, { tone: 'success' });
+      return count;
     }
-
-    if (typeof this.onRestoreDefaultsExtra === 'function') {
-      count += Number(this.onRestoreDefaultsExtra() || 0);
-    }
-
-    this.roomEdits = [];
-    try { localStorage.removeItem(this.storageKey); } catch (e) {}
-
-    this.pendingTentative = null;
-    this.clearMultiSelection();
-    this.detachManipulator();
-    this.hideContextBar();
-    this.tentativeSnap?.hideReticle?.();
-    this.showToast(`↺ Reset all ${count} objects to original positions & upright orientations.`, { tone: 'success' });
-    return count;
-  }
 
   async ensureAccuDrawObjectTools() {
-    if (!this.accuDrawSlice && this.app?.loadAccuDraw) {
-      this.accuDrawSlice = await this.app.loadAccuDraw({
-        size: 0.35,
-        autoScaleWithCamera: true,
-        center: [0, 0.76, 0],
-        showUi: false,
-        keyboard: true,
-        snapping: true,
-        viewMode: 'modifiers',
-        wheelZoomMode: 'always',
-        keyboardContainer: this.rootElement,
-        onActiveChange: (isActive) => {
-          this.keyScope?.setPaused?.(Boolean(isActive));
-        }
-      });
-    }
-    const slice = this.accuDrawSlice;
-    if (!slice || slice._sceneInteractorToolsReady) return slice;
-    slice._sceneInteractorToolsReady = true;
-
-    const THREE = this.app.THREE;
-    const self = this;
-
-    const getObjWorldOrigin = (obj) => {
-      const box = new THREE.Box3().setFromObject(obj);
-      if (!box.isEmpty()) {
-        const ctr = box.getCenter(new THREE.Vector3());
-        return [ctr.x, box.min.y, ctr.z];
-      }
-      const wp = new THREE.Vector3();
-      obj.getWorldPosition(wp);
-      return [wp.x, wp.y, wp.z];
-    };
-
-    const setObjWorldPos = (obj, worldPt) => {
-      if (!obj || !obj.parent) return;
-      const curWorld = new THREE.Vector3();
-      obj.getWorldPosition(curWorld);
-      self.applyWorldDelta(obj, worldPt.x - curWorld.x, worldPt.y - curWorld.y, worldPt.z - curWorld.z);
-    };
-
-    const moveCmd = {
-      anchor: null,
-      startWorld: null,
-      startLocal: null,
-      startQuat: null,
-      lockedTentativePt: null,
-      lockedClient: null,
-      hasPickableUnderPointer: () => false,
-      isMidAction() { return Boolean(this.anchor); },
-      beginFromTentative(obj, worldPt) {
-        if (!obj || !worldPt) return;
-        this.anchor = [worldPt.x, worldPt.y, worldPt.z];
-        this.startLocal = obj.position.clone();
-        this.startQuat = obj.quaternion.clone();
-        this.startWorld = new THREE.Vector3();
-        obj.getWorldPosition(this.startWorld);
-        this.lockedTentativePt = null;
-        this.lockedClient = null;
-        if (slice.adapter) slice.adapter._contextObject = obj;
-        slice.setOrigin(this.anchor);
-        slice.accuDraw?.syncScaleToView?.(self.app?.camera);
-        slice.setUiVisible?.(true);
-        slice.setKeyboardEnabled?.(true);
-        const lbl = obj.userData?.roomPropLabel || obj.name || 'Object';
-        self.showToast(`📐 ACCUDRAW MOVE [${lbl}]  •  LMB: Place  •  LMB+RMB: Target Vertex  •  T/F/Space/AL: Plane  •  RMB: Reset`, {
-          tone: 'accudraw',
-          sticky: true
-        });
-      },
-      lockTentativeTarget(worldPt, clientX, clientY) {
-        const obj = self.selectedObject;
-        if (!this.anchor || !this.startWorld || !obj) return false;
-        this.lockedTentativePt = worldPt.clone();
-        this.lockedClient = { x: clientX, y: clientY };
-        const delta = new THREE.Vector3(worldPt.x - this.anchor[0], worldPt.y - this.anchor[1], worldPt.z - this.anchor[2]);
-        setObjWorldPos(obj, this.startWorld.clone().add(delta));
-        return true;
-      },
-      onPoint(data) {
-        const obj = self.selectedObject;
-        if (!data?.point || !obj) return;
-        if (data.mode === 'click') {
-          if (data.event && data.event.button !== 0) return;
-          if (!this.anchor) {
-            this.anchor = data.point.slice();
-            this.startLocal = obj.position.clone();
-            this.startQuat = obj.quaternion.clone();
-            this.startWorld = new THREE.Vector3();
-            obj.getWorldPosition(this.startWorld);
-            this.lockedTentativePt = null;
-            if (slice.adapter) slice.adapter._contextObject = obj;
-            slice.setOrigin(this.anchor);
-            slice.accuDraw?.syncScaleToView?.(self.app?.camera);
-            const lbl = obj.userData?.roomPropLabel || obj.name || 'Object';
-            self.showToast(`📐 ACCUDRAW MOVE [${lbl}]  •  Move & LMB: Place  •  T/F/S/Space/AL  •  L: Lock  •  RMB: Reset`, {
-              tone: 'accudraw',
-              sticky: true
+          if (!this.accuDrawSlice && this.app?.loadAccuDraw) {
+            this.accuDrawSlice = await this.app.loadAccuDraw({
+              size: 0.20,
+              autoScaleWithCamera: true,
+              units: 'inches',
+              center: [0, 0.76, 0],
+              showUi: false,
+              keyboard: true,
+              snapping: true,
+              viewMode: 'modifiers',
+              wheelZoomMode: 'always',
+              wheelZoomWhenInactive: false,
+              pauseKeyboardWhenInactive: true,
+              keyboardContainer: this.rootElement,
+              onActiveChange: (isActive) => {
+                this.keyScope?.setPaused?.(Boolean(isActive));
+                if (!isActive && this.keyScope && !this.activeManipulator) {
+                  this.keyScope.activate();
+                }
+              }
             });
-          } else {
-            const pt = this.lockedTentativePt
-              ? [this.lockedTentativePt.x, this.lockedTentativePt.y, this.lockedTentativePt.z]
-              : data.point;
-            const delta = new THREE.Vector3(pt[0] - this.anchor[0], pt[1] - this.anchor[1], pt[2] - this.anchor[2]);
-            setObjWorldPos(obj, this.startWorld.clone().add(delta));
-            self.recordEdit(obj);
-            this.anchor = null;
-            this.startWorld = null;
-            this.startLocal = null;
-            this.startQuat = null;
-            this.lockedTentativePt = null;
-            this.lockedClient = null;
-            self.tentativeSnap?.hideReticle?.();
-            self._suppressNextClickUntil = performance.now() + 280;
-            const lbl = obj.userData?.roomPropLabel || obj.name || 'Object';
-            if (self.accuDrawReturnToOrbitOnCommit) {
-              self.accuDrawReturnToOrbitOnCommit = false;
-              slice.setUiVisible?.(false);
-              self.activateAccuDrawObjectTool('orbit');
-            } else {
-              slice.setOrigin(getObjWorldOrigin(obj));
-            }
-            self.showToast(`✓ Placed ${lbl}`, { tone: 'success' });
           }
-        } else if (data.mode === 'hover' && this.anchor && this.startWorld) {
-          if (this.lockedTentativePt) {
-            const ev = data.event;
-            if (ev && this.lockedClient && Math.hypot(ev.clientX - this.lockedClient.x, ev.clientY - this.lockedClient.y) > 32) {
+          const slice = this.accuDrawSlice;
+          if (!slice || slice._sceneInteractorToolsReady) return slice;
+          slice._sceneInteractorToolsReady = true;
+
+          if (slice.threeDView && !slice.threeDView.transformData) {
+            slice.threeDView.transformData = {};
+          }
+
+          const THREE = this.app.THREE;
+          const self = this;
+
+          if (slice.adapter && typeof slice.adapter.refreshMousePosition === 'function') {
+            const origRefresh = slice.adapter.refreshMousePosition.bind(slice.adapter);
+            slice.adapter.refreshMousePosition = () => {
+              if (!slice.adapter._lastMousePosition && self.app?.camera && slice.adapter.domElement) {
+                const rect = slice.adapter.domElement.getBoundingClientRect();
+                const org = slice.adapter.origin || [0, 0, 0];
+                const p = new THREE.Vector3(org[0], org[1], org[2]).project(self.app.camera);
+                slice.adapter._lastMousePosition = {
+                  clientX: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+                  clientY: rect.top + (-p.y * 0.5 + 0.5) * rect.height
+                };
+              }
+              return origRefresh();
+            };
+          }
+
+          const getObjWorldOrigin = (obj) => {
+            const box = new THREE.Box3().setFromObject(obj);
+            if (!box.isEmpty()) {
+              const ctr = box.getCenter(new THREE.Vector3());
+              return [ctr.x, box.min.y, ctr.z];
+            }
+            const wp = new THREE.Vector3();
+            obj.getWorldPosition(wp);
+            return [wp.x, wp.y, wp.z];
+          };
+
+          const setObjWorldPos = (obj, worldPt) => {
+            if (!obj || !obj.parent) return;
+            const curWorld = new THREE.Vector3();
+            obj.getWorldPosition(curWorld);
+            self.applyWorldDelta(obj, worldPt.x - curWorld.x, worldPt.y - curWorld.y, worldPt.z - curWorld.z);
+          };
+
+          const moveCmd = {
+            anchor: null,
+            startWorld: null,
+            startLocal: null,
+            startQuat: null,
+            lockedTentativePt: null,
+            lockedClient: null,
+            suppressLegacyTentative: true,
+            hasPickableUnderPointer: () => false,
+            isMidAction() { return Boolean(this.anchor); },
+            beginFromTentative(obj, worldPt) {
+              if (!obj || !worldPt) return;
+              this.anchor = [worldPt.x, worldPt.y, worldPt.z];
+              this.startLocal = obj.position.clone();
+              this.startQuat = obj.quaternion.clone();
+              this.startWorld = new THREE.Vector3();
+              obj.getWorldPosition(this.startWorld);
+              this.lockedTentativePt = null;
+              this.lockedClient = null;
+              if (slice.adapter) slice.adapter._contextObject = obj;
+              slice.setOrigin(this.anchor);
+              slice.accuDraw?.syncScaleToView?.(self.app?.camera, true);
+              slice.setUiVisible?.(true);
+              slice.setKeyboardEnabled?.(true);
+              const lbl = obj.userData?.roomPropLabel || obj.name || 'Object';
+              self.showToast(`📐 ACCUDRAW MOVE [${lbl}]  •  LMB: Place  •  LMB+RMB: Target Vertex  •  T/F/Space/AL: Plane  •  RMB: Reset`, {
+                tone: 'accudraw',
+                sticky: true
+              });
+            },
+            lockTentativeTarget(worldPt, clientX, clientY) {
+              const obj = self.selectedObject;
+              if (!this.anchor || !this.startWorld || !obj) return false;
+              this.lockedTentativePt = worldPt.clone();
+              this.lockedClient = { x: clientX, y: clientY };
+              const delta = new THREE.Vector3(worldPt.x - this.anchor[0], worldPt.y - this.anchor[1], worldPt.z - this.anchor[2]);
+              setObjWorldPos(obj, this.startWorld.clone().add(delta));
+              return true;
+            },
+            onPoint(data) {
+              const obj = self.selectedObject;
+              if (!data?.point || !obj) return;
+              if (data.mode === 'click') {
+                if (data.event && data.event.button !== 0) return;
+                if (!this.anchor) {
+                  this.anchor = data.point.slice();
+                  this.startLocal = obj.position.clone();
+                  this.startQuat = obj.quaternion.clone();
+                  this.startWorld = new THREE.Vector3();
+                  obj.getWorldPosition(this.startWorld);
+                  this.lockedTentativePt = null;
+                  if (slice.adapter) slice.adapter._contextObject = obj;
+                  slice.setOrigin(this.anchor);
+                  slice.accuDraw?.syncScaleToView?.(self.app?.camera, true);
+                  slice.setUiVisible?.(true);
+                  const lbl = obj.userData?.roomPropLabel || obj.name || 'Object';
+                  self.showToast(`📐 ACCUDRAW MOVE [${lbl}]  •  Move & LMB: Place  •  T/F/S/Space/AL  •  L: Lock  •  RMB: Reset`, {
+                    tone: 'accudraw',
+                    sticky: true
+                  });
+                } else {
+                  const pt = this.lockedTentativePt
+                    ? [this.lockedTentativePt.x, this.lockedTentativePt.y, this.lockedTentativePt.z]
+                    : data.point;
+                  const delta = new THREE.Vector3(pt[0] - this.anchor[0], pt[1] - this.anchor[1], pt[2] - this.anchor[2]);
+                  setObjWorldPos(obj, this.startWorld.clone().add(delta));
+                  self.recordEdit(obj);
+                  this.anchor = null;
+                  this.startWorld = null;
+                  this.startLocal = null;
+                  this.startQuat = null;
+                  this.lockedTentativePt = null;
+                  this.lockedClient = null;
+                  self.tentativeSnap?.hideReticle?.();
+                  self._suppressNextClickUntil = performance.now() + 280;
+                  const lbl = obj.userData?.roomPropLabel || obj.name || 'Object';
+                  if (self.accuDrawReturnToOrbitOnCommit) {
+                    self.accuDrawReturnToOrbitOnCommit = false;
+                    slice.setUiVisible?.(false);
+                    self.activateAccuDrawObjectTool('orbit');
+                  } else {
+                    slice.setOrigin(getObjWorldOrigin(obj));
+                  }
+                  self.showToast(`✓ Placed ${lbl}`, { tone: 'success' });
+                }
+              } else if (data.mode === 'hover' && this.anchor && this.startWorld) {
+                if (this.lockedTentativePt) {
+                  const ev = data.event;
+                  if (ev && this.lockedClient && Math.hypot(ev.clientX - this.lockedClient.x, ev.clientY - this.lockedClient.y) > 32) {
+                    this.lockedTentativePt = null;
+                    this.lockedClient = null;
+                    self.tentativeSnap?.hideReticle?.();
+                  } else {
+                    return;
+                  }
+                }
+                const delta = new THREE.Vector3(data.point[0] - this.anchor[0], data.point[1] - this.anchor[1], data.point[2] - this.anchor[2]);
+                setObjWorldPos(obj, this.startWorld.clone().add(delta));
+              }
+            },
+            reset() {
+              const obj = self.selectedObject;
+              if (this.anchor && this.startLocal && obj) {
+                obj.position.copy(this.startLocal);
+                if (this.startQuat) obj.quaternion.copy(this.startQuat);
+                obj.updateMatrixWorld(true);
+                self.applyWorldDelta(obj, 0, 0, 0);
+                self.recordEdit(obj);
+              }
+              this.anchor = null;
+              this.startWorld = null;
+              this.startLocal = null;
+              this.startQuat = null;
               this.lockedTentativePt = null;
               this.lockedClient = null;
               self.tentativeSnap?.hideReticle?.();
-            } else {
-              return;
+            }
+          };
+
+          this.accuDrawMoveCmd = moveCmd;
+          slice.registerCustomCommand('moveObj', moveCmd, { activate: false });
+
+          slice.registerCustomCommand('rotateObj', {
+            pivot: null, refPoint: null, startQuat: null,
+            suppressLegacyTentative: true,
+            hasPickableUnderPointer: () => false,
+            isMidAction() { return Boolean(this.pivot); },
+            onPoint(data) {
+              const obj = self.selectedObject;
+              if (!data?.point || !obj) return;
+              const rm = slice.adapter?.rotationMatrix || [[1, 0, 0], [0, 0, -1], [0, 1, 0]];
+              const uAxis = new THREE.Vector3(...rm[0]).normalize();
+              const vAxis = new THREE.Vector3(...rm[1]).normalize();
+              const nAxis = new THREE.Vector3(...rm[2]).normalize();
+              const applyRot = (pt) => {
+                const pVec = new THREE.Vector3(...this.pivot);
+                const sVec = new THREE.Vector3(...this.refPoint).sub(pVec);
+                const eVec = new THREE.Vector3(...pt).sub(pVec);
+                const a0 = Math.atan2(sVec.dot(vAxis), sVec.dot(uAxis));
+                const a1 = Math.atan2(eVec.dot(vAxis), eVec.dot(uAxis));
+                const qRot = new THREE.Quaternion().setFromAxisAngle(nAxis, a1 - a0);
+                obj.quaternion.copy(this.startQuat).premultiply(qRot).normalize();
+                obj.updateMatrixWorld(true);
+              };
+              if (data.mode === 'click') {
+                if (data.event && data.event.button !== 0) return;
+                if (!this.pivot) {
+                  this.pivot = getObjWorldOrigin(obj); this.refPoint = data.point.slice(); this.startQuat = obj.quaternion.clone();
+                  slice.setOrigin(this.pivot); slice.setMode('polar'); slice.setUiVisible?.(true);
+                  self.showToast('📐 AccuDraw Rotate: sweep angle & LMB click to commit', { tone: 'accudraw', sticky: true });
+                } else {
+                  applyRot(data.point); self.recordEdit(obj);
+                  this.pivot = null; this.refPoint = null; this.startQuat = null;
+                  self.showToast(`✓ Rotated ${obj.userData?.roomPropLabel || obj.name}`, { tone: 'success' });
+                }
+              } else if (data.mode === 'hover' && this.pivot && this.refPoint) applyRot(data.point);
+            },
+            reset() {
+              if (this.pivot && this.startQuat && self.selectedObject) self.selectedObject.quaternion.copy(this.startQuat);
+              this.pivot = null; this.refPoint = null; this.startQuat = null;
+            }
+          }, { activate: false });
+
+          slice.registerCustomCommand('copyObj', {
+            cloneObj: null, anchor: null, startWorld: null,
+            suppressLegacyTentative: true,
+            hasPickableUnderPointer: () => false,
+            isMidAction() { return Boolean(this.cloneObj); },
+            onPoint(data) {
+              const obj = self.selectedObject;
+              if (!data?.point || !obj) return;
+              if (data.mode === 'click') {
+                if (data.event && data.event.button !== 0) return;
+                if (!this.cloneObj) {
+                  this.cloneObj = self.cloneObject(obj);
+                  if (!this.cloneObj) return;
+                  this.anchor = data.point.slice(); this.startWorld = new THREE.Vector3();
+                  this.cloneObj.getWorldPosition(this.startWorld); slice.setOrigin(this.anchor); slice.setUiVisible?.(true);
+                  self.showToast('📐 AccuDraw Copy: move copy & LMB click to drop', { tone: 'accudraw', sticky: true });
+                } else {
+                  const delta = new THREE.Vector3(data.point[0] - this.anchor[0], data.point[1] - this.anchor[1], data.point[2] - this.anchor[2]);
+                  setObjWorldPos(this.cloneObj, this.startWorld.clone().add(delta));
+                  self.recordEdit(this.cloneObj); self.selectedObject = this.cloneObj;
+                  this.cloneObj = null; this.anchor = null; this.startWorld = null;
+                  self.showToast('✓ Placed copy', { tone: 'success' });
+                }
+              } else if (data.mode === 'hover' && this.cloneObj && this.anchor && this.startWorld) {
+                const delta = new THREE.Vector3(data.point[0] - this.anchor[0], data.point[1] - this.anchor[1], data.point[2] - this.anchor[2]);
+                setObjWorldPos(this.cloneObj, this.startWorld.clone().add(delta));
+              }
+            },
+            reset() {
+              if (this.cloneObj && this.cloneObj.parent) this.cloneObj.parent.remove(this.cloneObj);
+              this.cloneObj = null; this.anchor = null; this.startWorld = null;
+            }
+          }, { activate: false });
+
+          return slice;
+        }
+
+  async activateAccuDrawObjectTool(toolName = 'moveObj', opts = {}) {
+        const handoff = toolName !== 'orbit' ? this._captureSmartPlaneState() : null;
+        const slice = await this.ensureAccuDrawObjectTools();
+        if (!slice) return null;
+
+        this.accuDrawActiveTool = toolName;
+        if (toolName !== 'orbit') {
+          if (this.activeManipulator) this.detachManipulator();
+          this.setCadToolState?.(true, toolName);
+          const obj = handoff?.target || this.selectedObject;
+          if (obj) {
+            this.selectedObject = obj;
+            if (slice.adapter) slice.adapter._contextObject = obj;
+            if ((handoff?.frameMode || this.preferredFrameMode) === 'local') {
+              slice.alignToObject?.(obj, handoff?.planeName || 'top');
+            } else if (handoff?.planeName) {
+              slice.setPlane(handoff.planeName);
+            }
+            if (handoff?.anchor) {
+              slice.setOrigin([handoff.anchor.x, handoff.anchor.y, handoff.anchor.z]);
+            } else if (this.app?.THREE) {
+              const box = new this.app.THREE.Box3().setFromObject(obj);
+              if (!box.isEmpty()) {
+                const ctr = box.getCenter(new this.app.THREE.Vector3());
+                slice.setOrigin([ctr.x, box.min.y, ctr.z]);
+              }
             }
           }
-          const delta = new THREE.Vector3(data.point[0] - this.anchor[0], data.point[1] - this.anchor[1], data.point[2] - this.anchor[2]);
-          setObjWorldPos(obj, this.startWorld.clone().add(delta));
-        }
-      },
-      reset() {
-        const obj = self.selectedObject;
-        if (this.anchor && this.startLocal && obj) {
-          obj.position.copy(this.startLocal);
-          if (this.startQuat) obj.quaternion.copy(this.startQuat);
-          obj.updateMatrixWorld(true);
-          self.applyWorldDelta(obj, 0, 0, 0);
-          self.recordEdit(obj);
-        }
-        this.anchor = null;
-        this.startWorld = null;
-        this.startLocal = null;
-        this.startQuat = null;
-        this.lockedTentativePt = null;
-        this.lockedClient = null;
-        self.tentativeSnap?.hideReticle?.();
-      }
-    };
-
-    this.accuDrawMoveCmd = moveCmd;
-    slice.registerCustomCommand('moveObj', moveCmd, { activate: false });
-
-    slice.registerCustomCommand('rotateObj', {
-      pivot: null,
-      refPoint: null,
-      startQuat: null,
-      hasPickableUnderPointer: () => false,
-      isMidAction() { return Boolean(this.pivot); },
-      onPoint(data) {
-        const obj = self.selectedObject;
-        if (!data?.point || !obj) return;
-        const rm = slice.adapter?.rotationMatrix || [[1, 0, 0], [0, 0, -1], [0, 1, 0]];
-        const uAxis = new THREE.Vector3(...rm[0]).normalize();
-        const vAxis = new THREE.Vector3(...rm[1]).normalize();
-        const nAxis = new THREE.Vector3(...rm[2]).normalize();
-
-        const applyRot = (pt) => {
-          const pVec = new THREE.Vector3(...this.pivot);
-          const sVec = new THREE.Vector3(...this.refPoint).sub(pVec);
-          const eVec = new THREE.Vector3(...pt).sub(pVec);
-          const a0 = Math.atan2(sVec.dot(vAxis), sVec.dot(uAxis));
-          const a1 = Math.atan2(eVec.dot(vAxis), eVec.dot(uAxis));
-          const qRot = new THREE.Quaternion().setFromAxisAngle(nAxis, a1 - a0);
-          obj.quaternion.copy(this.startQuat).premultiply(qRot).normalize();
-          obj.updateMatrixWorld(true);
-        };
-
-        if (data.mode === 'click') {
-          if (data.event && data.event.button !== 0) return;
-          if (!this.pivot) {
-            this.pivot = getObjWorldOrigin(obj);
-            this.refPoint = data.point.slice();
-            this.startQuat = obj.quaternion.clone();
-            slice.setOrigin(this.pivot);
-            slice.setMode('polar');
-            self.showToast('📐 AccuDraw Rotate: sweep angle & LMB click to commit', { tone: 'accudraw', sticky: true });
-          } else {
-            applyRot(data.point);
-            self.recordEdit(obj);
-            this.pivot = null;
-            this.refPoint = null;
-            this.startQuat = null;
-            self.showToast(`✓ Rotated ${obj.userData?.roomPropLabel || obj.name}`, { tone: 'success' });
+          await slice.setTool(toolName);
+          slice.accuDraw?.syncScaleToView?.(this.app?.camera, true);
+          if (toolName === 'moveObj' && opts.beginAtAnchor !== false && handoff?.anchor && obj && this.accuDrawMoveCmd) {
+            this.accuDrawReturnToOrbitOnCommit = true;
+            this.accuDrawMoveCmd.beginFromTentative(obj, handoff.anchor);
           }
-        } else if (data.mode === 'hover' && this.pivot && this.refPoint) {
-          applyRot(data.point);
-        }
-      },
-      reset() {
-        if (this.pivot && this.startQuat && self.selectedObject) {
-          self.selectedObject.quaternion.copy(this.startQuat);
-        }
-        this.pivot = null;
-        this.refPoint = null;
-        this.startQuat = null;
-      }
-    }, { activate: false });
-
-    slice.registerCustomCommand('copyObj', {
-      cloneObj: null,
-      anchor: null,
-      startWorld: null,
-      hasPickableUnderPointer: () => false,
-      isMidAction() { return Boolean(this.cloneObj); },
-      onPoint(data) {
-        const obj = self.selectedObject;
-        if (!data?.point || !obj) return;
-        if (data.mode === 'click') {
-          if (data.event && data.event.button !== 0) return;
-          if (!this.cloneObj) {
-            this.cloneObj = self.cloneObject(obj);
-            if (!this.cloneObj) return;
-            this.anchor = data.point.slice();
-            this.startWorld = new THREE.Vector3();
-            this.cloneObj.getWorldPosition(this.startWorld);
-            slice.setOrigin(this.anchor);
-            self.showToast('📐 AccuDraw Copy: move copy & LMB click to drop', { tone: 'accudraw', sticky: true });
-          } else {
-            const delta = new THREE.Vector3(data.point[0] - this.anchor[0], data.point[1] - this.anchor[1], data.point[2] - this.anchor[2]);
-            setObjWorldPos(this.cloneObj, this.startWorld.clone().add(delta));
-            self.recordEdit(this.cloneObj);
-            self.selectedObject = this.cloneObj;
-            this.cloneObj = null;
-            this.anchor = null;
-            this.startWorld = null;
-            self.showToast('✓ Placed copy', { tone: 'success' });
+        } else {
+          this.setCadToolState?.(null, 'orbit');
+          this.accuDrawReturnToOrbitOnCommit = false;
+          await slice.setTool('orbit');
+          slice.setUiVisible?.(false);
+          if (this.app?.controls) {
+            this.app.controls._accuCadPaused = false;
+            this.app.controls.enabled = true;
           }
-        } else if (data.mode === 'hover' && this.cloneObj && this.anchor && this.startWorld) {
-          const delta = new THREE.Vector3(data.point[0] - this.anchor[0], data.point[1] - this.anchor[1], data.point[2] - this.anchor[2]);
-          setObjWorldPos(this.cloneObj, this.startWorld.clone().add(delta));
+          if (opts.restoreSmartPlane && this.selectedObject) {
+            this.attachManipulator(this.selectedObject);
+          }
         }
-      },
-      reset() {
-        if (this.cloneObj && this.cloneObj.parent) this.cloneObj.parent.remove(this.cloneObj);
-        this.cloneObj = null;
-        this.anchor = null;
-        this.startWorld = null;
-      }
-    }, { activate: false });
 
-    return slice;
-  }
-
-  async activateAccuDrawObjectTool(toolName = 'moveObj') {
-    const slice = await this.ensureAccuDrawObjectTools();
-    if (!slice) return null;
-
-    this.accuDrawActiveTool = toolName;
-    if (toolName !== 'orbit') {
-      this.setCadToolState?.(true, toolName);
-      const obj = this.selectedObject;
-      if (obj && this.app?.THREE) {
-        const box = new this.app.THREE.Box3().setFromObject(obj);
-        if (!box.isEmpty()) {
-          const ctr = box.getCenter(new this.app.THREE.Vector3());
-          slice.setOrigin([ctr.x, box.min.y, ctr.z]);
+        if (this._quickNavRefs?.accuBtn) {
+          const on = toolName !== 'orbit';
+          this._quickNavRefs.accuBtn.style.background = on ? '#00f2fe' : '#161f2e';
+          this._quickNavRefs.accuBtn.style.color = on ? '#050811' : '#00f2fe';
         }
-      }
-      await slice.setTool(toolName);
-    } else {
-      this.setCadToolState?.(null, 'orbit');
-      this.accuDrawReturnToOrbitOnCommit = false;
-      await slice.setTool('orbit');
-      slice.setUiVisible?.(false);
-      if (this.app?.controls) {
-        this.app.controls._accuCadPaused = false;
-        this.app.controls.enabled = true;
-      }
-    }
 
-    if (this._quickNavRefs?.accuBtn) {
-      const on = toolName !== 'orbit';
-      this._quickNavRefs.accuBtn.style.background = on ? '#00f2fe' : '#161f2e';
-      this._quickNavRefs.accuBtn.style.color = on ? '#050811' : '#00f2fe';
-    }
-
-    this.showAccuDrawMiniStrip(toolName !== 'orbit');
-    return slice;
-  }
-
-  async startAccuDrawMoveFromPoint(targetObj, worldPt) {
-    if (!targetObj || !worldPt) return null;
-    this.detachManipulator();
-    this.selectedObject = targetObj;
-    this.accuDrawReturnToOrbitOnCommit = true;
-
-    try {
-      const slice = await this.activateAccuDrawObjectTool('moveObj');
-      if (slice && this.accuDrawMoveCmd) {
-        if (slice.adapter) slice.adapter._contextObject = targetObj;
-        if (this.preferredFrameMode === 'local') {
-          slice.alignToObject?.(targetObj);
-        }
-        this.accuDrawMoveCmd.beginFromTentative(targetObj, worldPt);
-        if (typeof globalThis.ViewDepth3D !== 'undefined' && this.app?.camera && this.app?.controls) {
-          globalThis.ViewDepth3D.setViewDepth(worldPt, { camera: this.app.camera, controls: this.app.controls });
-        }
+        this.showAccuDrawMiniStrip(toolName !== 'orbit');
         return slice;
       }
-    } catch (err) {
-      console.warn('[SceneObjectInteractor] Classic AccuDraw fallback to SmartPlane:', err?.message || err);
-    }
+  async startAccuDrawMoveFromPoint(targetObj, worldPt) {
+      if (!targetObj || !worldPt) return null;
+      const handoff = this._captureSmartPlaneState();
+      this.detachManipulator();
+      this.selectedObject = targetObj;
+      this.accuDrawReturnToOrbitOnCommit = true;
 
-    this.accuDrawReturnToOrbitOnCommit = false;
-    const m = await this.attachManipulator(targetObj, { hitPoint: worldPt });
-    m?.beginPlaceMode?.();
-    return m;
-  }
+      try {
+        const slice = await this.activateAccuDrawObjectTool('moveObj');
+        if (slice && this.accuDrawMoveCmd) {
+          if (slice.adapter) slice.adapter._contextObject = targetObj;
+          const fMode = handoff?.frameMode || this.preferredFrameMode;
+          const pName = handoff?.planeName || 'top';
+          if (fMode === 'local') {
+            slice.alignToObject?.(targetObj, pName);
+          } else {
+            slice.setPlane(pName);
+          }
+          this.accuDrawMoveCmd.beginFromTentative(targetObj, worldPt);
+          if (typeof globalThis.ViewDepth3D !== 'undefined' && this.app?.camera && this.app?.controls) {
+            globalThis.ViewDepth3D.setViewDepth(worldPt, { camera: this.app.camera, controls: this.app.controls });
+          }
+          slice.accuDraw?.syncScaleToView?.(this.app?.camera, true);
+          return slice;
+        }
+      } catch (err) {
+        console.warn('[SceneObjectInteractor] Classic AccuDraw fallback to SmartPlane:', err?.message || err);
+      }
+
+      this.accuDrawReturnToOrbitOnCommit = false;
+      const m = await this.attachManipulator(targetObj, { hitPoint: worldPt });
+      m?.beginPlaceMode?.();
+      return m;
+    }
 
   showAccuDrawMiniStrip(visible) {
-    if (!this.rootElement) return;
-    if (!visible) {
-      if (this._accuMiniBarEl) this._accuMiniBarEl.style.display = 'none';
-      return;
-    }
+      if (!this.rootElement) return;
+      if (!visible) {
+        if (this._accuMiniBarEl) this._accuMiniBarEl.style.display = 'none';
+        return;
+      }
 
-    if (!this._accuMiniBarEl) {
-      const btnCss = {
-        padding: '3px 7px',
-        fontSize: '10px',
-        fontFamily: 'monospace',
-        fontWeight: 'bold',
-        borderRadius: '4px',
-        border: '1px solid #334155',
-        background: '#161b22',
-        color: '#e2e8f0',
-        cursor: 'pointer'
-      };
-
-      const strip = this._makeEl('div', {
-        style: {
-          position: 'absolute',
-          top: '56px',
-          right: '12px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '4px',
-          padding: '6px 8px',
-          background: 'rgba(10, 16, 26, 0.92)',
-          border: '1px solid #00f2fe66',
-          borderRadius: '8px',
-          zIndex: '32',
-          fontFamily: 'monospace',
+      if (!this._accuMiniBarEl) {
+        const btnCss = {
+          padding: '3px 7px',
           fontSize: '10px',
+          fontFamily: 'monospace',
+          fontWeight: 'bold',
+          borderRadius: '4px',
+          border: '1px solid #334155',
+          background: '#161b22',
           color: '#e2e8f0',
-          backdropFilter: 'blur(8px)'
-        }
-      });
+          cursor: 'pointer'
+        };
 
-      const objLbl = this._makeEl('div', { style: { color: '#7dd3fc', fontWeight: 'bold' } }, 'AccuDraw Object Mode');
-      const toolRow = this._makeEl('div', { style: { display: 'flex', gap: '4px' } }, [
-        this._makeEl('button', { style: btnCss, onclick: () => this.activateAccuDrawObjectTool('moveObj') }, '✥ Move'),
-        this._makeEl('button', { style: btnCss, onclick: () => this.activateAccuDrawObjectTool('rotateObj') }, '⟳ Rotate'),
-        this._makeEl('button', { style: btnCss, onclick: () => this.activateAccuDrawObjectTool('copyObj') }, '📋 Copy'),
-        this._makeEl('button', {
-          style: { ...btnCss, color: '#34d399' },
-          onclick: () => {
-            this.accuDrawMoveCmd?.reset?.();
-            this.activateAccuDrawObjectTool('orbit');
-            this.showToast('', {});
+        const strip = this._makeEl('div', {
+          style: {
+            position: 'absolute',
+            top: '56px',
+            right: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+            padding: '6px 8px',
+            background: 'rgba(10, 16, 26, 0.92)',
+            border: '1px solid #00f2fe66',
+            borderRadius: '8px',
+            zIndex: '32',
+            fontFamily: 'monospace',
+            fontSize: '10px',
+            color: '#e2e8f0',
+            backdropFilter: 'blur(8px)'
           }
-        }, '✓ Done')
-      ]);
-      const planeRow = this._makeEl('div', { style: { display: 'flex', gap: '3px' } }, [
-        this._makeEl('button', { style: btnCss, title: 'Top Plane [T]', onclick: () => this.accuDrawSlice?.setPlane('top') }, 'T'),
-        this._makeEl('button', { style: btnCss, title: 'Front Plane [F]', onclick: () => this.accuDrawSlice?.setPlane('front') }, 'F'),
-        this._makeEl('button', { style: btnCss, title: 'Side Plane [S]', onclick: () => this.accuDrawSlice?.setPlane('side') }, 'S'),
-        this._makeEl('button', { style: btnCss, title: 'Rect / Polar [Space]', onclick: () => this.accuDrawSlice?.logic?.switchMode() }, 'Spc'),
-        this._makeEl('button', { style: btnCss, title: 'Smart Lock [L]', onclick: () => this.accuDrawSlice?.logic?.handleSmartLock() }, 'Lock')
-      ]);
-      const hint = this._makeEl('div', { style: { color: '#94a3b8', fontSize: '9.5px' } }, 'Alt+Drag=Orbit • LMB+RMB=Snap • RMB/Esc=Reset');
-      strip.append(objLbl, toolRow, planeRow, hint);
-      strip._objLbl = objLbl;
-      this.rootElement.appendChild(strip);
-      this._accuMiniBarEl = strip;
+        });
+
+        const objLbl = this._makeEl('div', { style: { color: '#7dd3fc', fontWeight: 'bold' } }, 'AccuDraw Object Mode');
+        const toolRow = this._makeEl('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap' } }, [
+          this._makeEl('button', { style: btnCss, onclick: () => this.activateAccuDrawObjectTool('moveObj') }, '✥ Move'),
+          this._makeEl('button', { style: btnCss, onclick: () => this.activateAccuDrawObjectTool('rotateObj') }, '⟳ Rotate'),
+          this._makeEl('button', { style: btnCss, onclick: () => this.activateAccuDrawObjectTool('copyObj') }, '📋 Copy'),
+          this._makeEl('button', {
+            style: { ...btnCss, color: '#7dd3fc', borderColor: '#38bdf866' },
+            title: 'Return to SmartPlane widget on the selected object',
+            onclick: () => {
+              this.accuDrawMoveCmd?.reset?.();
+              this.activateAccuDrawObjectTool('orbit', { restoreSmartPlane: true });
+              this.showToast('', {});
+            }
+          }, '🧭 SmartPlane'),
+          this._makeEl('button', {
+            style: { ...btnCss, color: '#34d399' },
+            onclick: () => {
+              this.accuDrawMoveCmd?.reset?.();
+              this.activateAccuDrawObjectTool('orbit');
+              this.showToast('', {});
+            }
+          }, '✓ Done')
+        ]);
+        const planeRow = this._makeEl('div', { style: { display: 'flex', gap: '3px' } }, [
+          this._makeEl('button', { style: btnCss, title: 'Top Plane [T]', onclick: () => this.accuDrawSlice?.setPlane('top') }, 'T'),
+          this._makeEl('button', { style: btnCss, title: 'Front Plane [F]', onclick: () => this.accuDrawSlice?.setPlane('front') }, 'F'),
+          this._makeEl('button', { style: btnCss, title: 'Side Plane [S]', onclick: () => this.accuDrawSlice?.setPlane('side') }, 'S'),
+          this._makeEl('button', { style: btnCss, title: 'Rect / Polar [Space]', onclick: () => this.accuDrawSlice?.logic?.switchMode() }, 'Spc'),
+          this._makeEl('button', { style: btnCss, title: 'Smart Lock [L]', onclick: () => this.accuDrawSlice?.logic?.handleSmartLock() }, 'Lock')
+        ]);
+        const hint = this._makeEl('div', { style: { color: '#94a3b8', fontSize: '9.5px' } }, 'Alt+Drag=Orbit • LMB+RMB=Snap • RMB/Esc=Reset');
+        strip.append(objLbl, toolRow, planeRow, hint);
+        strip._objLbl = objLbl;
+        this.rootElement.appendChild(strip);
+        this._accuMiniBarEl = strip;
+      }
+
+      const name = this.selectedObject?.userData?.roomPropLabel || this.selectedObject?.name || '(pick any object)';
+      this._accuMiniBarEl._objLbl.textContent = `📐 AccuDraw [${this.accuDrawActiveTool}]: ${name}`;
+      this._accuMiniBarEl.style.display = 'flex';
     }
-
-    const name = this.selectedObject?.userData?.roomPropLabel || this.selectedObject?.name || '(pick any object)';
-    this._accuMiniBarEl._objLbl.textContent = `📐 AccuDraw [${this.accuDrawActiveTool}]: ${name}`;
-    this._accuMiniBarEl.style.display = 'flex';
-  }
-
   showContextBar(spec = {}) {
     if (!this.rootElement) return;
     if (!this._ctxBarEl) {
@@ -2026,6 +2044,26 @@ class SceneObjectInteractor {
     if (typeof opts.onToolChanged === 'function') opts.onToolChanged(toolId, slice);
     return slice;
   }
+
+  setUiRefs(refs = {}) {
+      if (refs.quickNavRefs) this._quickNavRefs = refs.quickNavRefs;
+      if (refs.depthBtnEl) this._depthBtnEl = refs.depthBtnEl;
+      if (refs.flyBtnEl) this._flyBtnEl = refs.flyBtnEl;
+    }
+
+  _captureSmartPlaneState() {
+      const m = this.activeManipulator;
+      if (!m) return null;
+      const planeKey = m.planeFlipper?.activePlane || 'y';
+      const planeMap = { y: 'top', z: 'front', x: 'side' };
+      return {
+        anchor: m._anchorWorld ? m._anchorWorld.clone() : null,
+        planeKey,
+        planeName: planeMap[planeKey] || 'top',
+        frameMode: m.frame?.frameMode || this.preferredFrameMode || 'world',
+        target: m.targetObject || this.selectedObject
+      };
+    }
 }
 
 globalThis.SceneObjectInteractor = SceneObjectInteractor;

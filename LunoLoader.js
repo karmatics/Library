@@ -292,42 +292,42 @@ class LunoLoader {
   }
 
   static loadScriptsInOrder(urls, onProgress) {
-      return new Promise((resolve) => {
-        if (!urls || urls.length === 0) return resolve();
-        let remaining = urls.length;
-        let loaded = 0;
-        urls.forEach((url) => {
-          const cleanUrl = url.split('?')[0];
-          if (LunoLoader.loadedUrls.has(cleanUrl)) {
-            loaded++;
-            remaining--;
-            if (onProgress) onProgress(loaded, urls.length, url);
-            if (remaining === 0) resolve();
-            return;
-          }
-          LunoLoader.loadedUrls.add(cleanUrl);
+        return new Promise((resolve) => {
+          if (!urls || urls.length === 0) return resolve();
+          let remaining = urls.length;
+          let loaded = 0;
+          const bust = !LunoLoader.isStaticHosting() ? ('?v=' + Date.now()) : '';
+          urls.forEach((url) => {
+            const cleanUrl = url.split('?')[0];
+            if (LunoLoader.loadedUrls.has(cleanUrl)) {
+              loaded++;
+              remaining--;
+              if (onProgress) onProgress(loaded, urls.length, url);
+              if (remaining === 0) resolve();
+              return;
+            }
+            LunoLoader.loadedUrls.add(cleanUrl);
 
-          const script = document.createElement('script');
-          script.src = url;
-          script.async = false; // Browser downloads in parallel, executes strictly in insertion order
-          script.onload = () => {
-            loaded++;
-            remaining--;
-            if (onProgress) onProgress(loaded, urls.length, url);
-            if (remaining === 0) resolve();
-          };
-          script.onerror = () => {
-            console.warn(`[LunoLoader] Error loading script: ${url}`);
-            loaded++;
-            remaining--;
-            if (onProgress) onProgress(loaded, urls.length, url);
-            if (remaining === 0) resolve();
-          };
-          document.head.appendChild(script);
+            const script = document.createElement('script');
+            script.src = bust && !url.includes('?') ? (cleanUrl + bust) : url;
+            script.async = false;
+            script.onload = () => {
+              loaded++;
+              remaining--;
+              if (onProgress) onProgress(loaded, urls.length, url);
+              if (remaining === 0) resolve();
+            };
+            script.onerror = () => {
+              console.warn(`[LunoLoader] Error loading script: ${url}`);
+              loaded++;
+              remaining--;
+              if (onProgress) onProgress(loaded, urls.length, url);
+              if (remaining === 0) resolve();
+            };
+            document.head.appendChild(script);
+          });
         });
-      });
-    }
-
+      }
   static async lazyLoad(scriptPaths) {
       if (!Array.isArray(scriptPaths)) scriptPaths = [scriptPaths];
       const urls = scriptPaths.map(p => LunoLoader.resolveScriptUrl(p));
@@ -335,52 +335,65 @@ class LunoLoader {
     }
 
   static async ensureCommentsLoaded() {
-        if (
-          typeof globalThis.Comments !== 'undefined' &&
-          typeof globalThis.CommentThreadView !== 'undefined' &&
-          typeof globalThis.CommentNode !== 'undefined' &&
-          typeof globalThis.CommentStyles !== 'undefined' &&
-          typeof globalThis.MockServerAPI !== 'undefined' &&
-          typeof globalThis.ServerAPI !== 'undefined' &&
-          typeof globalThis.UniversalCommentsOverlay !== 'undefined'
-        ) {
-          return true;
-        }
+          if (
+            typeof globalThis.Comments !== 'undefined' &&
+            typeof globalThis.CommentThreadView !== 'undefined' &&
+            typeof globalThis.CommentNode !== 'undefined' &&
+            typeof globalThis.CommentStyles !== 'undefined' &&
+            typeof globalThis.MockServerAPI !== 'undefined' &&
+            typeof globalThis.ServerAPI !== 'undefined' &&
+            typeof globalThis.UniversalCommentsOverlay !== 'undefined' &&
+            typeof globalThis.DictationComposer !== 'undefined'
+          ) {
+            return true;
+          }
 
-        if (LunoLoader._commentsLoadPromise) {
+          if (LunoLoader._commentsLoadPromise) {
+            return await LunoLoader._commentsLoadPromise;
+          }
+
+          LunoLoader._commentsLoadPromise = (async () => {
+            const urls = [];
+            if (typeof globalThis.CommunityOracle === 'undefined') {
+              urls.push(LunoLoader.resolveScriptUrl('Library/CommunityOracle.js'));
+            }
+            if (typeof globalThis.UniversalCommentsOverlay === 'undefined') {
+              urls.push(LunoLoader.resolveScriptUrl('Library/UniversalCommentsOverlay.js'));
+            }
+            const dictationLibs = [
+              ['DictationLattice', 'Library/DictationLattice.js'],
+              ['DictationPolicy', 'Library/DictationPolicy.js'],
+              ['DictationEngineAdapter', 'Library/DictationEngineAdapter.js'],
+              ['LatticeSurface', 'Library/LatticeSurface.js'],
+              ['DictationComposer', 'Library/DictationComposer.js']
+            ];
+            dictationLibs.forEach(([cls, rel]) => {
+              if (typeof globalThis[cls] === 'undefined') {
+                urls.push(LunoLoader.resolveScriptUrl(rel));
+              }
+            });
+            const coreFiles = [
+              'Comments/js/DialogBoxExtended.js',
+              'Comments/js/CommentStyles.js',
+              'Comments/js/NameRenderer.js',
+              'Comments/js/CommentNode.js',
+              'Comments/js/RatingPanel.js',
+              'Comments/js/CommentToolbar.js',
+              'Comments/js/CommentThreadView.js',
+              'Comments/js/UserManager.js',
+              'Comments/js/UserAccountDialog.js',
+              'Comments/js/MockServerAPI.js',
+              'Comments/js/ServerAPI.js',
+              'Comments/js/CloudDatabaseDialog.js',
+              'Comments/js/Comments.js'
+            ];
+            coreFiles.forEach(f => urls.push(LunoLoader.resolveScriptUrl(f)));
+            await LunoLoader.loadScriptsInOrder(urls);
+            return typeof globalThis.Comments !== 'undefined';
+          })();
+
           return await LunoLoader._commentsLoadPromise;
         }
-
-        LunoLoader._commentsLoadPromise = (async () => {
-          const urls = [];
-          if (typeof globalThis.CommunityOracle === 'undefined') {
-            urls.push(LunoLoader.resolveScriptUrl('Library/CommunityOracle.js'));
-          }
-          if (typeof globalThis.UniversalCommentsOverlay === 'undefined') {
-            urls.push(LunoLoader.resolveScriptUrl('Library/UniversalCommentsOverlay.js'));
-          }
-          const coreFiles = [
-            'Comments/js/DialogBoxExtended.js',
-            'Comments/js/CommentStyles.js',
-            'Comments/js/NameRenderer.js',
-            'Comments/js/CommentNode.js',
-            'Comments/js/RatingPanel.js',
-            'Comments/js/CommentToolbar.js',
-            'Comments/js/CommentThreadView.js',
-            'Comments/js/UserManager.js',
-            'Comments/js/UserAccountDialog.js',
-            'Comments/js/MockServerAPI.js',
-            'Comments/js/ServerAPI.js',
-            'Comments/js/CloudDatabaseDialog.js',
-            'Comments/js/Comments.js'
-          ];
-          coreFiles.forEach(f => urls.push(LunoLoader.resolveScriptUrl(f)));
-          await LunoLoader.loadScriptsInOrder(urls);
-          return typeof globalThis.Comments !== 'undefined';
-        })();
-
-        return await LunoLoader._commentsLoadPromise;
-      }
   static async ensurePartialEngineLoaded() {
       if (typeof globalThis.PartialDocumentEngine !== 'undefined') return true;
       const url = LunoLoader.resolveScriptUrl('Library/PartialDocumentEngine.js');

@@ -822,20 +822,34 @@ class AccuDraw {
       }
     }
 
-  syncScaleToView(cameraOverride = null) {
-        if (this.options.autoScaleWithCamera === false) return this.options.size;
-        const cam = cameraOverride || this.threeDView?.camera;
-        if (!cam || !Array.isArray(this.options.center)) return this.options.size;
-        const c = this.options.center;
-        const dist = Math.hypot(cam.position.x - c[0], cam.position.y - c[1], cam.position.z - c[2]);
-        if (!Number.isFinite(dist) || dist <= 0) return this.options.size;
-        const desired = Math.max(0.12, Math.min(1.4, dist * 0.14));
-        const cur = this.options.size || 1;
-        if (Math.abs(desired - cur) / Math.max(0.05, cur) > 0.10) {
-          this.update({ size: desired });
+  syncScaleToView(cameraOverride = null, force = false) {
+          if (this.options.autoScaleWithCamera === false) return this.options.size;
+          const cam = cameraOverride || this.threeDView?.camera;
+          if (!cam || !Array.isArray(this.options.center)) return this.options.size;
+          const c = this.options.center;
+          const dist = Math.hypot(cam.position.x - c[0], cam.position.y - c[1], cam.position.z - c[2]);
+          if (!Number.isFinite(dist) || dist <= 0) return this.options.size;
+
+          const fovRad = ((cam.fov || 50) * Math.PI) / 180;
+          const dom = this.threeDView?.renderer?.domElement;
+          let aspect = cam.aspect || 1.33;
+          if (dom && dom.clientWidth > 0 && dom.clientHeight > 0) {
+            aspect = dom.clientWidth / dom.clientHeight;
+          }
+          const viewHeightAtDist = 2 * dist * Math.tan(fovRad * 0.5);
+          const minViewSpan = viewHeightAtDist * Math.min(1.0, Math.max(0.45, aspect));
+          const desired = Math.max(0.035, Math.min(2.2, minViewSpan * 0.115));
+
+          const cur = this.options.size || 1;
+          const threshold = force ? 0.01 : 0.08;
+          if (Math.abs(desired - cur) / Math.max(0.02, cur) > threshold) {
+            this.update({ size: desired });
+            if (this.currentIndexTarget) {
+              this._updateIndexLineGeometry();
+            }
+          }
+          return this.options.size;
         }
-        return this.options.size;
-      }
 }
 if (typeof window !== 'undefined') window.AccuDraw = AccuDraw;
 globalThis.AccuDraw = AccuDraw;

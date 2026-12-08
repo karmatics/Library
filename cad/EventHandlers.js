@@ -66,16 +66,45 @@ class EventHandlers {
       }
 
   static handleMouseDown(controller, event) {
-          if (controller.accuDrawActive === false) return;
-          if (controller.isExternalGizmoBusy?.(event)) return;
-          if (controller.domElement && typeof controller.domElement.focus === 'function') {
-            try { controller.domElement.focus({ preventScroll: true }); } catch (e) {}
-          }
-          if (controller.keyScope && typeof controller.keyScope.activate === 'function') {
-            controller.keyScope.activate();
-          }
+            if (controller.accuDrawActive === false) return;
+            if (event.defaultPrevented || event._accuCadHandled || event._lunoControlHandled) return;
+            if ((controller.domElement?._lunoSuppressMouseUntil || 0) > performance.now()) {
+              clearTimeout(controller.pendingClickTimer);
+              controller.pendingClickTimer = null;
+              controller.leftDownTime = null;
+              controller.rightDownTime = null;
+              return;
+            }
+            if (controller.isExternalGizmoBusy?.(event)) return;
+            if (controller.domElement && typeof controller.domElement.focus === 'function') {
+              try { controller.domElement.focus({ preventScroll: true }); } catch (e) {}
+            }
+            if (controller.keyScope && typeof controller.keyScope.activate === 'function') {
+              controller.keyScope.activate();
+            }
 
-          if (controller.viewModeActive) {
+            if (controller.viewModeActive) {
+              controller._pointerDragState = {
+                button: event.button,
+                startX: event.clientX,
+                startY: event.clientY,
+                lastX: event.clientX,
+                lastY: event.clientY,
+                isDragging: false,
+                chordFired: false,
+                allowBgDrag: true,
+                isViewOnly: true,
+                downTime: performance.now()
+              };
+              return;
+            }
+
+            const viewMode = controller.viewControlMode || 'modifiers';
+            const cmd = controller.activeCommand;
+            const isMidAction = Boolean(cmd?.isMidAction?.());
+            const hasPickTarget = Boolean(cmd?.hasPickableUnderPointer?.(controller, event));
+            const suppressLegacyTent = Boolean(cmd?.suppressLegacyTentative);
+
             controller._pointerDragState = {
               button: event.button,
               startX: event.clientX,
@@ -84,331 +113,321 @@ class EventHandlers {
               lastY: event.clientY,
               isDragging: false,
               chordFired: false,
-              allowBgDrag: true,
-              isViewOnly: true,
+              allowBgDrag: viewMode === 'smart-background' && !isMidAction && !hasPickTarget,
               downTime: performance.now()
             };
-            return;
-          }
 
-          const viewMode = controller.viewControlMode || 'modifiers';
-          const cmd = controller.activeCommand;
-          const isMidAction = Boolean(cmd?.isMidAction?.());
-          const hasPickTarget = Boolean(cmd?.hasPickableUnderPointer?.(controller, event));
-
-          controller._pointerDragState = {
-            button: event.button,
-            startX: event.clientX,
-            startY: event.clientY,
-            lastX: event.clientX,
-            lastY: event.clientY,
-            isDragging: false,
-            chordFired: false,
-            allowBgDrag: viewMode === 'smart-background' && !isMidAction && !hasPickTarget,
-            downTime: performance.now()
-          };
-
-          if (event.altKey || event.shiftKey || event.metaKey) {
-            return;
-          }
-
-          const now = performance.now();
-          const isBothButtons = (event.buttons & 3) === 3;
-
-          if (event.button === 0) {
-            controller.leftDownTime = now;
-
-            if (
-              isBothButtons ||
-              (controller.rightDownTime !== null &&
-                now - controller.rightDownTime < controller.chordThreshold)
-            ) {
-              event.preventDefault();
-              clearTimeout(controller.pendingClickTimer);
-              controller.pendingClickTimer = null;
-              if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
-
-              if (typeof TentativePointHandler !== 'undefined') {
-                TentativePointHandler._clearTentativePoint(controller, true);
-                TentativePointHandler.handleTentativePoint(controller, event);
-              }
-
-              controller.leftDownTime = null;
-              controller.rightDownTime = null;
-            } else if (viewMode === 'modifiers' || (viewMode === 'smart-background' && !controller._pointerDragState.allowBgDrag)) {
-              clearTimeout(controller.pendingClickTimer);
-              controller.pendingClickTimer = setTimeout(() => {
-                if (
-                  controller.leftDownTime !== null &&
-                  controller.rightDownTime === null &&
-                  (!controller._pointerDragState || !controller._pointerDragState.isDragging)
-                ) {
-                  this._processSingleLeftClick(controller, event);
-                  controller.leftDownTime = null;
-                }
-                controller.pendingClickTimer = null;
-              }, controller.chordThreshold);
+            if (event.altKey || event.shiftKey || event.metaKey) {
+              return;
             }
-          } else if (event.button === 2) {
-            controller.rightDownTime = now;
 
-            if (
-              isBothButtons ||
-              (controller.leftDownTime !== null &&
-                now - controller.leftDownTime < controller.chordThreshold)
-            ) {
-              event.preventDefault();
-              clearTimeout(controller.pendingClickTimer);
-              controller.pendingClickTimer = null;
-              if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
+            const now = performance.now();
+            const isBothButtons = (event.buttons & 3) === 3;
 
-              if (typeof TentativePointHandler !== 'undefined') {
-                TentativePointHandler._clearTentativePoint(controller, true);
-                TentativePointHandler.handleTentativePoint(controller, event);
-              }
+            if (event.button === 0) {
+              controller.leftDownTime = now;
 
-              controller.leftDownTime = null;
-              controller.rightDownTime = null;
-            } else if (viewMode === 'modifiers') {
-              clearTimeout(controller.pendingClickTimer);
-              controller.pendingClickTimer = setTimeout(() => {
-                if (
-                  controller.rightDownTime !== null &&
-                  controller.leftDownTime === null &&
-                  (!controller._pointerDragState || !controller._pointerDragState.isDragging)
-                ) {
-                  this._processSingleRightClick(controller, event);
-                  controller.rightDownTime = null;
-                }
+              if (
+                !suppressLegacyTent && (
+                  isBothButtons ||
+                  (controller.rightDownTime !== null &&
+                    now - controller.rightDownTime < controller.chordThreshold)
+                )
+              ) {
+                event.preventDefault();
+                clearTimeout(controller.pendingClickTimer);
                 controller.pendingClickTimer = null;
-              }, controller.chordThreshold);
+                if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
+
+                if (typeof TentativePointHandler !== 'undefined') {
+                  TentativePointHandler._clearTentativePoint(controller, true);
+                  TentativePointHandler.handleTentativePoint(controller, event);
+                }
+
+                controller.leftDownTime = null;
+                controller.rightDownTime = null;
+              } else if (!isBothButtons && (viewMode === 'modifiers' || (viewMode === 'smart-background' && !controller._pointerDragState.allowBgDrag))) {
+                clearTimeout(controller.pendingClickTimer);
+                controller.pendingClickTimer = setTimeout(() => {
+                  if (
+                    (controller.domElement?._lunoSuppressMouseUntil || 0) <= performance.now() &&
+                    controller.leftDownTime !== null &&
+                    controller.rightDownTime === null &&
+                    (!controller._pointerDragState || !controller._pointerDragState.isDragging)
+                  ) {
+                    this._processSingleLeftClick(controller, event);
+                    controller.leftDownTime = null;
+                  }
+                  controller.pendingClickTimer = null;
+                }, controller.chordThreshold);
+              }
+            } else if (event.button === 2) {
+              controller.rightDownTime = now;
+
+              if (
+                !suppressLegacyTent && (
+                  isBothButtons ||
+                  (controller.leftDownTime !== null &&
+                    now - controller.leftDownTime < controller.chordThreshold)
+                )
+              ) {
+                event.preventDefault();
+                clearTimeout(controller.pendingClickTimer);
+                controller.pendingClickTimer = null;
+                if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
+
+                if (typeof TentativePointHandler !== 'undefined') {
+                  TentativePointHandler._clearTentativePoint(controller, true);
+                  TentativePointHandler.handleTentativePoint(controller, event);
+                }
+
+                controller.leftDownTime = null;
+                controller.rightDownTime = null;
+              } else if (!isBothButtons && !suppressLegacyTent && viewMode === 'modifiers') {
+                clearTimeout(controller.pendingClickTimer);
+                controller.pendingClickTimer = setTimeout(() => {
+                  if (
+                    (controller.domElement?._lunoSuppressMouseUntil || 0) <= performance.now() &&
+                    controller.rightDownTime !== null &&
+                    controller.leftDownTime === null &&
+                    (!controller._pointerDragState || !controller._pointerDragState.isDragging)
+                  ) {
+                    this._processSingleRightClick(controller, event);
+                    controller.rightDownTime = null;
+                  }
+                  controller.pendingClickTimer = null;
+                }, controller.chordThreshold);
+              }
             }
           }
-        }
   static handleMouseWheel(controller, event) {
-          if (controller.accuDrawActive === false && !controller.viewModeActive) return;
-          const wheelMode = controller.viewModeActive ? 'always' : (controller.wheelZoomMode || 'always');
-          const isFocused = controller.domElement && document.activeElement === controller.domElement;
-          const shouldZoom =
-            wheelMode === 'always' ||
-            (wheelMode === 'when-focused' && isFocused) ||
-            event.altKey ||
-            event.metaKey;
+            if (controller.accuDrawActive === false && controller.wheelZoomWhenInactive === false) return;
+            if (controller.accuDrawActive === false && !controller.viewModeActive) return;
+            const wheelMode = controller.viewModeActive ? 'always' : (controller.wheelZoomMode || 'always');
+            const isFocused = controller.domElement && document.activeElement === controller.domElement;
+            const shouldZoom =
+              wheelMode === 'always' ||
+              (wheelMode === 'when-focused' && isFocused) ||
+              event.altKey ||
+              event.metaKey;
 
-          if (shouldZoom && typeof ViewManipulator !== 'undefined') {
-            ViewManipulator.handleControlMouseWheel(controller, event);
+            if (shouldZoom && typeof ViewManipulator !== 'undefined') {
+              ViewManipulator.handleControlMouseWheel(controller, event);
+              if (controller.accuDrawActive && controller.accuDraw?.syncScaleToView) {
+                controller.accuDraw.syncScaleToView(controller.view?.camera, false);
+              }
+            }
           }
-        }
 
   static handleMouseMove(controller, event) {
-          if (controller.accuDrawActive === false && !controller.viewModeActive) return;
-          if (controller.isExternalGizmoBusy?.(event)) return;
+            if (controller.accuDrawActive === false && !controller.viewModeActive) return;
+            if (controller.isExternalGizmoBusy?.(event)) return;
 
-          const screenSize = [
-            controller.domElement.clientWidth,
-            controller.domElement.clientHeight,
-          ];
-          controller._lastMousePosition = {
-            clientX: event.clientX,
-            clientY: event.clientY,
-          };
-          controller._ctrlDown = event.altKey;
-          controller._shiftDown = event.shiftKey;
+            const screenSize = [
+              controller.domElement.clientWidth,
+              controller.domElement.clientHeight,
+            ];
+            controller._lastMousePosition = {
+              clientX: event.clientX,
+              clientY: event.clientY,
+            };
+            controller._ctrlDown = event.altKey;
+            controller._shiftDown = event.shiftKey;
 
-          const dragState = controller._pointerDragState;
+            const dragState = controller._pointerDragState;
 
-          if (controller.viewModeActive) {
+            if (controller.viewModeActive) {
+              if (dragState && (event.buttons & 7) !== 0 && typeof ViewManipulator !== 'undefined') {
+                const distMoved = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
+                if (dragState.isDragging || distMoved >= 4) {
+                  if (!dragState.isDragging) {
+                    dragState.isDragging = true;
+                    controller._lastControlMousePos = { clientX: dragState.lastX, clientY: dragState.lastY };
+                  }
+                  const isPan = dragState.button === 2 || dragState.button === 1 || event.shiftKey;
+                  const isOrbit = !isPan && dragState.button === 0;
+                  dragState.lastX = event.clientX;
+                  dragState.lastY = event.clientY;
+                  ViewManipulator.handleControlMouseMove(controller, event, {
+                    keys: { ctrl: isOrbit, shift: isPan },
+                  });
+                }
+              }
+              return;
+            }
+
+            const viewMode = controller.viewControlMode || 'modifiers';
+
             if (dragState && (event.buttons & 7) !== 0 && typeof ViewManipulator !== 'undefined') {
               const distMoved = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
-              if (dragState.isDragging || distMoved >= 4) {
+              const wantsSmartDrag =
+                (viewMode === 'smart-drag' && (dragState.button === 0 || dragState.button === 1 || dragState.button === 2)) ||
+                (viewMode === 'smart-background' && (dragState.allowBgDrag || dragState.button === 1 || dragState.button === 2)) ||
+                (viewMode === 'middle-right' && (dragState.button === 1 || dragState.button === 2));
+
+              if (wantsSmartDrag && (dragState.isDragging || distMoved >= 5)) {
                 if (!dragState.isDragging) {
                   dragState.isDragging = true;
+                  clearTimeout(controller.pendingClickTimer);
+                  controller.pendingClickTimer = null;
                   controller._lastControlMousePos = { clientX: dragState.lastX, clientY: dragState.lastY };
                 }
-                const isPan = dragState.button === 2 || dragState.button === 1 || event.shiftKey;
-                const isOrbit = !isPan && dragState.button === 0;
+
+                const isOrbit =
+                  ((viewMode === 'smart-drag' || viewMode === 'smart-background') && (dragState.button === 0 || dragState.button === 1)) ||
+                  (viewMode === 'middle-right' && dragState.button === 2);
+                const isPan =
+                  ((viewMode === 'smart-drag' || viewMode === 'smart-background') && dragState.button === 2) ||
+                  (viewMode === 'middle-right' && dragState.button === 1);
+
                 dragState.lastX = event.clientX;
                 dragState.lastY = event.clientY;
+
                 ViewManipulator.handleControlMouseMove(controller, event, {
                   keys: { ctrl: isOrbit, shift: isPan },
                 });
+                controller.accuDraw?.syncScaleToView?.(controller.view?.camera, false);
+                return;
               }
             }
-            return;
-          }
 
-          const viewMode = controller.viewControlMode || 'modifiers';
-
-          if (dragState && (event.buttons & 7) !== 0 && typeof ViewManipulator !== 'undefined') {
-            const distMoved = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
-            const wantsSmartDrag =
-              (viewMode === 'smart-drag' && (dragState.button === 0 || dragState.button === 1 || dragState.button === 2)) ||
-              (viewMode === 'smart-background' && (dragState.allowBgDrag || dragState.button === 1 || dragState.button === 2)) ||
-              (viewMode === 'middle-right' && (dragState.button === 1 || dragState.button === 2));
-
-            if (wantsSmartDrag && (dragState.isDragging || distMoved >= 5)) {
-              if (!dragState.isDragging) {
-                dragState.isDragging = true;
-                clearTimeout(controller.pendingClickTimer);
-                controller.pendingClickTimer = null;
-                controller._lastControlMousePos = { clientX: dragState.lastX, clientY: dragState.lastY };
+            if (event.altKey || event.metaKey || event.shiftKey) {
+              if ((event.buttons & 7) !== 0 && typeof ViewManipulator !== 'undefined') {
+                ViewManipulator.handleControlMouseMove(controller, event, {
+                  keys: { ctrl: event.altKey || event.metaKey, shift: event.shiftKey },
+                });
+                controller.accuDraw?.syncScaleToView?.(controller.view?.camera, false);
+                return;
               }
-
-              const isOrbit =
-                ((viewMode === 'smart-drag' || viewMode === 'smart-background') && (dragState.button === 0 || dragState.button === 1)) ||
-                (viewMode === 'middle-right' && dragState.button === 2);
-              const isPan =
-                ((viewMode === 'smart-drag' || viewMode === 'smart-background') && dragState.button === 2) ||
-                (viewMode === 'middle-right' && dragState.button === 1);
-
-              dragState.lastX = event.clientX;
-              dragState.lastY = event.clientY;
-
-              ViewManipulator.handleControlMouseMove(controller, event, {
-                keys: { ctrl: isOrbit, shift: isPan },
-              });
-              return;
-            }
-          }
-
-          if (event.altKey || event.metaKey || event.shiftKey) {
-            if ((event.buttons & 7) !== 0 && typeof ViewManipulator !== 'undefined') {
-              ViewManipulator.handleControlMouseMove(controller, event, {
-                keys: { ctrl: event.altKey || event.metaKey, shift: event.shiftKey },
-              });
-              return;
-            }
-          }
-
-          const markerSize = controller.originMarker
-            ? controller.originMarker.options.size
-            : 1;
-
-          const livePointData = GeneratePoint.generate({
-            clientPoint: [event.clientX, event.clientY],
-            domElement: controller.domElement,
-            size: screenSize,
-            camera: controller.view.camera,
-            origin: controller.origin,
-            planeNormal: controller.rotationMatrix[2],
-            indexEnabled: controller.indexEnabled,
-            indexTolerance: controller.indexTolerance,
-            rotationMatrix: controller.rotationMatrix,
-            markerSize: markerSize,
-          });
-
-          let rawInputPoint = livePointData.originProjectedPoint;
-          const hasTentative = !!controller._tentativeOriginalPoint;
-
-          if (hasTentative) {
-            rawInputPoint = controller._tentativeOriginalPoint;
-          } else if (livePointData.indexedToAxis && livePointData.indexedPoint) {
-            rawInputPoint = livePointData.indexedPoint;
-          }
-
-          let finalConstrainedPoint = rawInputPoint;
-          let isConstrained = false;
-
-          if (controller.accuDrawLogic) {
-            controller.accuDrawLogic.onMotion(
-              rawInputPoint,
-              controller._tentativeOriginalPoint,
-              livePointData.indexedToAxis
-            );
-
-            finalConstrainedPoint = controller.accuDrawLogic.getConstrainedPoint(
-              rawInputPoint,
-              controller._tentativeOriginalPoint
-            );
-
-            let dx = 0, dy = 0, dz = 0, distSq = 0;
-            if (finalConstrainedPoint && rawInputPoint) {
-              dx = finalConstrainedPoint[0] - rawInputPoint[0];
-              dy = finalConstrainedPoint[1] - rawInputPoint[1];
-              dz = finalConstrainedPoint[2] - rawInputPoint[2];
-              distSq = dx * dx + dy * dy + dz * dz;
-            } else {
-              finalConstrainedPoint = rawInputPoint;
             }
 
-            if (distSq > 0.000001 || controller.zPlaneLocked || hasTentative) {
-              isConstrained = true;
-            }
-          }
+            const compass = controller.originMarker || controller.accuDraw;
+            const markerSize = compass?.options?.size || 1;
 
-          controller._lastWorldPoint = finalConstrainedPoint;
-
-          if (controller.accuDraw) {
-            const logic = controller.accuDrawLogic;
-            const EPSILON = 0.0001;
-            const geometricIndex = livePointData.indexedToAxis;
-            let visualAxis = null;
-
-            if (logic) {
-              const xLocked = logic.isLocked.x;
-              const yLocked = logic.isLocked.y;
-              const xLockedToZero = xLocked && Math.abs(logic.lockedValues.x) < EPSILON;
-              const yLockedToZero = yLocked && Math.abs(logic.lockedValues.y) < EPSILON;
-              const xLockedToNonZero = xLocked && !xLockedToZero;
-              const yLockedToNonZero = yLocked && !yLockedToZero;
-
-              if (xLockedToZero && yLockedToZero) {
-                visualAxis = 'xy';
-                isConstrained = true;
-              } else if (yLockedToZero) {
-                visualAxis = 'x';
-                isConstrained = true;
-              } else if (xLockedToZero) {
-                visualAxis = 'y';
-                isConstrained = true;
-              } else if (xLockedToNonZero && yLockedToNonZero) {
-                visualAxis = null;
-                isConstrained = true;
-              } else if (xLockedToNonZero) {
-                visualAxis = geometricIndex === 'x' ? 'x' : null;
-                isConstrained = true;
-              } else if (yLockedToNonZero) {
-                visualAxis = geometricIndex === 'y' ? 'y' : null;
-                isConstrained = true;
-              } else if (hasTentative) {
-                visualAxis = null;
-                isConstrained = true;
-              } else {
-                visualAxis = geometricIndex;
-              }
-            } else {
-              visualAxis = hasTentative ? null : geometricIndex;
-            }
-
-            controller.accuDraw.updateIndexIndicator(
-              controller.origin,
-              finalConstrainedPoint,
-              rawInputPoint,
-              visualAxis,
-              isConstrained,
-              hasTentative
-            );
-
-            if (controller.accuDraw.setAxisAnimation) {
-              controller.accuDraw.setAxisAnimation(visualAxis);
-            }
-          }
-
-          if (controller.activeCommand?.onPoint) {
-            controller.activeCommand.onPoint({
-              mode: 'hover',
-              event: event,
-              screenPoint: livePointData.screenPoint,
-              rawPoint: rawInputPoint,
-              point: finalConstrainedPoint,
-              screenSize: screenSize,
-              keys: { ctrl: event.altKey, shift: event.shiftKey },
-              view: controller.view.transformData,
-              indexedToAxis: livePointData.indexedToAxis,
+            const livePointData = GeneratePoint.generate({
+              clientPoint: [event.clientX, event.clientY],
+              domElement: controller.domElement,
+              size: screenSize,
+              camera: controller.view.camera,
+              origin: controller.origin,
+              planeNormal: controller.rotationMatrix[2],
+              indexEnabled: controller.indexEnabled,
+              indexTolerance: controller.indexTolerance,
+              rotationMatrix: controller.rotationMatrix,
+              markerSize: markerSize,
             });
-          }
-        }
 
+            let rawInputPoint = livePointData.originProjectedPoint;
+            const hasTentative = !!controller._tentativeOriginalPoint;
+
+            if (hasTentative) {
+              rawInputPoint = controller._tentativeOriginalPoint;
+            } else if (livePointData.indexedToAxis && livePointData.indexedPoint) {
+              rawInputPoint = livePointData.indexedPoint;
+            }
+
+            let finalConstrainedPoint = rawInputPoint;
+            let isConstrained = false;
+
+            if (controller.accuDrawLogic) {
+              controller.accuDrawLogic.onMotion(
+                rawInputPoint,
+                controller._tentativeOriginalPoint,
+                livePointData.indexedToAxis
+              );
+
+              finalConstrainedPoint = controller.accuDrawLogic.getConstrainedPoint(
+                rawInputPoint,
+                controller._tentativeOriginalPoint
+              );
+
+              let dx = 0, dy = 0, dz = 0, distSq = 0;
+              if (finalConstrainedPoint && rawInputPoint) {
+                dx = finalConstrainedPoint[0] - rawInputPoint[0];
+                dy = finalConstrainedPoint[1] - rawInputPoint[1];
+                dz = finalConstrainedPoint[2] - rawInputPoint[2];
+                distSq = dx * dx + dy * dy + dz * dz;
+              } else {
+                finalConstrainedPoint = rawInputPoint;
+              }
+
+              if (distSq > 0.000001 || controller.zPlaneLocked || hasTentative) {
+                isConstrained = true;
+              }
+            }
+
+            controller._lastWorldPoint = finalConstrainedPoint;
+
+            if (controller.accuDraw) {
+              const logic = controller.accuDrawLogic;
+              const EPSILON = 0.0001;
+              const geometricIndex = livePointData.indexedToAxis;
+              let visualAxis = null;
+
+              if (logic) {
+                const xLocked = logic.isLocked.x;
+                const yLocked = logic.isLocked.y;
+                const xLockedToZero = xLocked && Math.abs(logic.lockedValues.x) < EPSILON;
+                const yLockedToZero = yLocked && Math.abs(logic.lockedValues.y) < EPSILON;
+                const xLockedToNonZero = xLocked && !xLockedToZero;
+                const yLockedToNonZero = yLocked && !yLockedToZero;
+
+                if (xLockedToZero && yLockedToZero) {
+                  visualAxis = 'xy';
+                  isConstrained = true;
+                } else if (yLockedToZero) {
+                  visualAxis = 'x';
+                  isConstrained = true;
+                } else if (xLockedToZero) {
+                  visualAxis = 'y';
+                  isConstrained = true;
+                } else if (xLockedToNonZero && yLockedToNonZero) {
+                  visualAxis = null;
+                  isConstrained = true;
+                } else if (xLockedToNonZero) {
+                  visualAxis = geometricIndex === 'x' ? 'x' : null;
+                  isConstrained = true;
+                } else if (yLockedToNonZero) {
+                  visualAxis = geometricIndex === 'y' ? 'y' : null;
+                  isConstrained = true;
+                } else if (hasTentative) {
+                  visualAxis = null;
+                  isConstrained = true;
+                } else {
+                  visualAxis = geometricIndex;
+                }
+              } else {
+                visualAxis = hasTentative ? null : geometricIndex;
+              }
+
+              controller.accuDraw.updateIndexIndicator(
+                controller.origin,
+                finalConstrainedPoint,
+                rawInputPoint,
+                visualAxis,
+                isConstrained,
+                hasTentative
+              );
+
+              if (controller.accuDraw.setAxisAnimation) {
+                controller.accuDraw.setAxisAnimation(visualAxis);
+              }
+            }
+
+            if (controller.activeCommand?.onPoint) {
+              controller.activeCommand.onPoint({
+                mode: 'hover',
+                event: event,
+                screenPoint: livePointData.screenPoint,
+                rawPoint: rawInputPoint,
+                point: finalConstrainedPoint,
+                screenSize: screenSize,
+                keys: { ctrl: event.altKey, shift: event.shiftKey },
+                view: controller.view.transformData,
+                indexedToAxis: livePointData.indexedToAxis,
+              });
+            }
+          }
   static handleKeyDown(controller, event) {
           if (event._accuCadHandled) return;
           if (controller.accuDrawActive === false) return;
@@ -734,149 +753,150 @@ class EventHandlers {
     }
 
   static _processSingleLeftClick(controller, event) {
-    const screenSize = [
-      controller.domElement.clientWidth,
-      controller.domElement.clientHeight,
-    ];
+      const screenSize = [
+        controller.domElement.clientWidth,
+        controller.domElement.clientHeight,
+      ];
 
-    // 1. Establish the "Raw" point (before AccuDraw constraints)
-    let rawPointToUse = null;
+      let rawPointToUse = null;
 
-    if (controller._tentativeOriginalPoint) {
-      rawPointToUse = controller._tentativeOriginalPoint;
-    } else {
-      const markerSize = controller.originMarker
-        ? controller.originMarker.options.size
-        : 1;
-      const livePointData = GeneratePoint.generate({
-        clientPoint: [event.clientX, event.clientY],
-        domElement: controller.domElement,
-        size: screenSize,
-        camera: controller.view.camera,
-        origin: controller.origin,
-        planeNormal: controller.rotationMatrix[2],
-        indexEnabled: controller.indexEnabled,
-        indexTolerance: controller.indexTolerance,
-        rotationMatrix: controller.rotationMatrix,
-        markerSize: markerSize,
-      });
+      if (controller._tentativeOriginalPoint) {
+        rawPointToUse = controller._tentativeOriginalPoint;
+      } else {
+        const compass = controller.originMarker || controller.accuDraw;
+        const markerSize = compass?.options?.size || 1;
+        const livePointData = GeneratePoint.generate({
+          clientPoint: [event.clientX, event.clientY],
+          domElement: controller.domElement,
+          size: screenSize,
+          camera: controller.view.camera,
+          origin: controller.origin,
+          planeNormal: controller.rotationMatrix[2],
+          indexEnabled: controller.indexEnabled,
+          indexTolerance: controller.indexTolerance,
+          rotationMatrix: controller.rotationMatrix,
+          markerSize: markerSize,
+        });
 
-      rawPointToUse = livePointData.originProjectedPoint;
+        rawPointToUse = livePointData.originProjectedPoint;
 
-      if (livePointData.indexedToAxis && livePointData.indexedPoint) {
-        rawPointToUse = livePointData.indexedPoint;
+        if (livePointData.indexedToAxis && livePointData.indexedPoint) {
+          rawPointToUse = livePointData.indexedPoint;
+        }
+      }
+
+      let finalPoint = rawPointToUse;
+
+      if (controller.accuDrawLogic) {
+        finalPoint = controller.accuDrawLogic.getConstrainedPoint(
+          rawPointToUse,
+          controller._tentativeOriginalPoint
+        );
+      }
+
+      if (controller.activeCommand?.onPoint) {
+        controller.activeCommand.onPoint({
+          mode: 'click',
+          event: event,
+          screenPoint: [event.clientX, event.clientY],
+          rawPoint: rawPointToUse,
+          point: finalPoint,
+          screenSize: screenSize,
+          keys: { ctrl: event.altKey, shift: event.shiftKey },
+          view: controller.view.transformData,
+          indexedToAxis: null,
+        });
+
+        controller._storePoint({
+          pointData: {
+            targetProjectedPoint: finalPoint,
+            originProjectedPoint: finalPoint,
+            indexedPoint: finalPoint,
+            indexedToAxis: null,
+          },
+          view: controller.view.transformData,
+          screenSize: screenSize,
+          keys: { ctrl: event.altKey, shift: event.shiftKey },
+        });
+      }
+
+      if (controller.compassDrawBridge && typeof controller.compassDrawBridge.dispatchPointToHost === 'function') {
+        controller.compassDrawBridge.dispatchPointToHost(finalPoint);
+      }
+
+      TentativePointHandler._clearTentativePoint(controller);
+
+      if (controller.accuDrawLogic) {
+        controller.accuDrawLogic.reset();
       }
     }
-
-    // 2. Apply AccuDraw Constraints
-    let finalPoint = rawPointToUse;
-
-    if (controller.accuDrawLogic) {
-      finalPoint = controller.accuDrawLogic.getConstrainedPoint(
-        rawPointToUse,
-        controller._tentativeOriginalPoint
-      );
-    }
-
-    // 3. Dispatch to Active Command
-    if (controller.activeCommand?.onPoint) {
-      controller.activeCommand.onPoint({
-        mode: 'click',
-        event: event,
-        screenPoint: [event.clientX, event.clientY],
-        rawPoint: rawPointToUse,
-        point: finalPoint,
-        screenSize: screenSize,
-        keys: { ctrl: event.altKey, shift: event.shiftKey },
-        view: controller.view.transformData,
-        indexedToAxis: null,
-      });
-
-      controller._storePoint({
-        pointData: {
-          targetProjectedPoint: finalPoint,
-          originProjectedPoint: finalPoint,
-          indexedPoint: finalPoint,
-          indexedToAxis: null,
-        },
-        view: controller.view.transformData,
-        screenSize: screenSize,
-        keys: { ctrl: event.altKey, shift: event.shiftKey },
-      });
-    }
-
-    // 4. Stream Final Point to Host Shell / CADCraft Parent Frame / MCP Agent
-    if (controller.compassDrawBridge && typeof controller.compassDrawBridge.dispatchPointToHost === 'function') {
-      controller.compassDrawBridge.dispatchPointToHost(finalPoint);
-    }
-
-    // 5. Reset Tentative Marker & Input Buffers
-    TentativePointHandler._clearTentativePoint(controller);
-
-    if (controller.accuDrawLogic) {
-      controller.accuDrawLogic.reset();
-    }
-  }
 
   static handleMouseUp(controller, event) {
-        if (controller.accuDrawActive === false) return;
-        const dragState = controller._pointerDragState;
-        const wasDragging = Boolean(dragState && dragState.isDragging);
-        const chordFired = Boolean(dragState && dragState.chordFired);
-        const viewMode = controller.viewControlMode || 'modifiers';
+          if (controller.accuDrawActive === false) return;
+          const dragState = controller._pointerDragState;
+          const wasDragging = Boolean(dragState && dragState.isDragging);
+          const chordFired = Boolean(dragState && dragState.chordFired);
+          const viewMode = controller.viewControlMode || 'modifiers';
 
-        controller._pointerDragState = null;
-        controller._lastControlMousePos = null;
-        controller._lastMetaWorldPoint = null;
+          controller._pointerDragState = null;
+          controller._lastControlMousePos = null;
+          controller._lastMetaWorldPoint = null;
 
-        if (dragState?.isViewOnly) {
-          if (!wasDragging && event.button === 0 && !event.altKey && !event.shiftKey && !event.metaKey) {
-            controller.onViewModeClick?.(event);
+          if (event.defaultPrevented || (controller.domElement?._lunoSuppressMouseUntil || 0) > performance.now()) {
+            clearTimeout(controller.pendingClickTimer);
+            controller.pendingClickTimer = null;
+            controller.leftDownTime = null;
+            controller.rightDownTime = null;
+            return;
           }
-          controller.leftDownTime = null;
-          controller.rightDownTime = null;
-          return;
-        }
 
-        if (wasDragging || chordFired || event.altKey || event.shiftKey || event.metaKey) {
-          if (event.button === 0) controller.leftDownTime = null;
-          if (event.button === 2) controller.rightDownTime = null;
-          return;
-        }
+          if (dragState?.isViewOnly) {
+            if (!wasDragging && event.button === 0 && !event.altKey && !event.shiftKey && !event.metaKey) {
+              controller.onViewModeClick?.(event);
+            }
+            controller.leftDownTime = null;
+            controller.rightDownTime = null;
+            return;
+          }
 
-        if (event.button === 0) {
-          if (viewMode !== 'modifiers') {
-            if (controller.leftDownTime !== null && controller.rightDownTime === null) {
+          if (wasDragging || chordFired || event.altKey || event.shiftKey || event.metaKey) {
+            if (event.button === 0) controller.leftDownTime = null;
+            if (event.button === 2) controller.rightDownTime = null;
+            return;
+          }
+
+          if (event.button === 0) {
+            if (viewMode !== 'modifiers') {
+              if (controller.leftDownTime !== null && controller.rightDownTime === null) {
+                this._processSingleLeftClick(controller, event);
+              }
+            } else if (
+              controller.pendingClickTimer &&
+              controller.leftDownTime !== null &&
+              controller.rightDownTime === null
+            ) {
+              clearTimeout(controller.pendingClickTimer);
+              controller.pendingClickTimer = null;
               this._processSingleLeftClick(controller, event);
             }
-          } else if (
-            controller.pendingClickTimer &&
-            controller.leftDownTime !== null &&
-            controller.rightDownTime === null
-          ) {
-            clearTimeout(controller.pendingClickTimer);
-            controller.pendingClickTimer = null;
-            this._processSingleLeftClick(controller, event);
-          }
-          controller.leftDownTime = null;
-        } else if (event.button === 2) {
-          if (viewMode !== 'modifiers') {
-            if (controller.rightDownTime !== null && controller.leftDownTime === null) {
+            controller.leftDownTime = null;
+          } else if (event.button === 2) {
+            if (viewMode !== 'modifiers') {
+              if (controller.rightDownTime !== null && controller.leftDownTime === null) {
+                this._processSingleRightClick(controller, event);
+              }
+            } else if (
+              controller.pendingClickTimer &&
+              controller.rightDownTime !== null &&
+              controller.leftDownTime === null
+            ) {
+              clearTimeout(controller.pendingClickTimer);
+              controller.pendingClickTimer = null;
               this._processSingleRightClick(controller, event);
             }
-          } else if (
-            controller.pendingClickTimer &&
-            controller.rightDownTime !== null &&
-            controller.leftDownTime === null
-          ) {
-            clearTimeout(controller.pendingClickTimer);
-            controller.pendingClickTimer = null;
-            this._processSingleRightClick(controller, event);
+            controller.rightDownTime = null;
           }
-          controller.rightDownTime = null;
         }
-      }
-
   static removeEventListeners(controller) {
         if (!controller || !controller._listeners) return;
         const l = controller._listeners;

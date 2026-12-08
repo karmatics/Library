@@ -186,21 +186,25 @@ class VideoPlayer {
 
   onPlayerReady(event) {
       this.isReady = true;
+      const desiredVol = this.expectedVolume !== undefined ? this.expectedVolume : 100;
+      this._lastSetVolumeAt = Date.now();
+
       if (this.options.playerType === 'youtube' && event.target) {
         this.playbackRate = event.target.getPlaybackRate();
-        const desiredVol = this.expectedVolume !== undefined ? this.expectedVolume : 100;
-        if (desiredVol > 0 && typeof event.target.isMuted === 'function' && event.target.isMuted()) {
-          if (typeof event.target.unMute === 'function') event.target.unMute();
-        }
-        if (typeof event.target.setVolume === 'function') {
-          event.target.setVolume(desiredVol);
+        if (desiredVol === 0) {
+          if (typeof event.target.setVolume === 'function') event.target.setVolume(0);
+          if (typeof event.target.mute === 'function') event.target.mute();
+        } else {
+          if (typeof event.target.isMuted === 'function' && event.target.isMuted()) {
+            if (typeof event.target.unMute === 'function') event.target.unMute();
+          }
+          if (typeof event.target.setVolume === 'function') {
+            event.target.setVolume(desiredVol);
+          }
         }
       } else if (this.options.playerType === 'html5' && this.player) {
         this.playbackRate = this.player.playbackRate;
-        const desiredVol = this.expectedVolume !== undefined ? this.expectedVolume : 100;
-        if (desiredVol > 0 && this.player.muted) {
-          this.player.muted = false;
-        }
+        this.player.muted = desiredVol === 0;
         this.player.volume = desiredVol / 100.0;
       }
       this._startVolumeTracker();
@@ -496,28 +500,27 @@ class VideoPlayer {
   }
 
   setVolume(level) {
-      if (!this.player || !this.isReady) return;
-      const clampedLevel = Math.max(0, Math.min(level, 100));
-
+      const clampedLevel = Math.max(0, Math.min(Number(level) || 0, 100));
       this.expectedVolume = clampedLevel;
+      this._lastSetVolumeAt = Date.now();
+      if (!this.player || !this.isReady) return;
 
       try {
         if (this.options.playerType === 'youtube') {
-          if (this.player && typeof this.player.setVolume === 'function') {
+          if (typeof this.player.setVolume === 'function') {
             this.player.setVolume(clampedLevel);
-            if (clampedLevel > 0 && typeof this.player.isMuted === 'function' && this.player.isMuted()) {
-              if (typeof this.player.unMute === 'function') this.player.unMute();
-            }
+          }
+          if (clampedLevel === 0) {
+            if (typeof this.player.mute === 'function') this.player.mute();
+          } else if (typeof this.player.isMuted === 'function' && this.player.isMuted()) {
+            if (typeof this.player.unMute === 'function') this.player.unMute();
           }
         } else {
           this.player.volume = clampedLevel / 100.0;
-          if (clampedLevel > 0 && this.player.muted) {
-            this.player.muted = false;
-          }
+          this.player.muted = clampedLevel === 0;
         }
       } catch (e) {}
     }
-
   getVolume() {
       if (!this.player || !this.isReady) return this.expectedVolume ?? 100;
       try {
@@ -770,9 +773,12 @@ class VideoPlayer {
 
   _startVolumeTracker() {
       if (this._volPoller) return;
-      this.expectedVolume = this.getVolume();
+      if (this.expectedVolume === undefined) {
+        this.expectedVolume = this.getVolume();
+      }
       this._volPoller = setInterval(() => {
         if (!this.isReady || !this.player) return;
+        if (this._lastSetVolumeAt && Date.now() - this._lastSetVolumeAt < 1800) return;
         const currentVol = this.getVolume();
         if (currentVol !== undefined && currentVol !== this.expectedVolume && this.expectedVolume !== undefined) {
           if (currentVol === 0 && this.expectedVolume > 0 && this.isPlaying()) {

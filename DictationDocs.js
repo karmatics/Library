@@ -72,26 +72,29 @@ class DictationDocs {
   }
 
   static secDecisions() {
-    return {
-      title: 'Decisions log (owner decisions, do not relitigate)',
-      paras: [
-        'Newest decisions last within each group. These came directly from the owner. Each is also reflected in the relevant section; this list exists so a future reader can see at a glance what is settled.'
-      ],
-      list: [
-        'CORE: speaking position and editing position are independent. Editing never moves the write head. The user may move the write head to an edit location, but never has to.',
-        'CORE: all engine variations are saved with timestamps. Timestamps matter and must eventually support syncing dictation to video.',
-        'CORE: reverting to something the engine previously suggested must be easier than typing something new.',
-        'CORE: clicking anywhere in a word selects the word plus the nearest joint (the space at the nearer end). Punctuation keys act on the joint, Shift toggles capitalisation, letters replace the word. Nearness may be measured in letters or pixels.',
-        'CORE: speech replaces a selected word only when the user explicitly asks for that. Selection alone never redirects speech.',
-        'DOCS: documentation lives in small per-section methods so single sections can be patched. Existing documentation must never be condensed or lost.',
-        'RULES: if the engine keeps getting a word wrong (a product name, a person’s name), the user must be able to fix it once by typing it, or by spelling it, and the tool learns a replacement for the future.',
-        'RULES: a learned replacement must be editable, and must be rejectable after the fact. It never blocks the user, and rejecting it for one occurrence must be a single cheap gesture, because the word the engine produced is sometimes the word the user really wants.',
-        'LITERAL: saying “literal” before a command or punctuation word (for example “literal comma”) writes the actual word instead of the punctuation or command.',
-        'COMMANDS: the owner wants both spoken text commands and spoken editing commands. How editing commands are told apart from text is an open question (see Command system).'
-      ]
-    };
-  }
-
+      return {
+        title: 'Decisions log (owner decisions, do not relitigate)',
+        paras: [
+          'Newest decisions last within each group. These came directly from the owner. Each is also reflected in the relevant section; this list exists so a future reader can see at a glance what is settled.'
+        ],
+        list: [
+          'CORE: speaking position and editing position are independent. Editing never moves the write head. The user may move the write head to an edit location, but never has to.',
+          'CORE: all engine variations are saved with timestamps. Timestamps matter and must eventually support syncing dictation to video.',
+          'CORE: reverting to something the engine previously suggested must be easier than typing something new.',
+          'CORE: clicking anywhere in a word selects the word plus the nearest joint (the space at the nearer end). Punctuation keys act on the joint, Shift toggles capitalisation, letters replace the word. Nearness may be measured in letters or pixels.',
+          'CORE: speech replaces a selected word only when the user explicitly asks for that. Selection alone never redirects speech.',
+          'DOCS: documentation lives in small per-section methods so single sections can be patched. Existing documentation must never be condensed or lost.',
+          'RULES: if the engine keeps getting a word wrong (a product name, a person’s name), the user must be able to fix it once by typing it, or by spelling it, and the tool learns a replacement for the future.',
+          'RULES: a learned replacement must be editable, and must be rejectable after the fact. It never blocks the user, and rejecting it for one occurrence must be a single cheap gesture, because the word the engine produced is sometimes the word the user really wants.',
+          'LITERAL: saying “literal” before a command or punctuation word (for example “literal comma”) writes the actual word instead of the punctuation or command.',
+          'LITERAL (POST-HOC): saying “literal” immediately after a spoken editing command (such as “delete five words” or “undo”) must undo that command and write the spoken command words literally into the document.',
+          'ZERO LOST SPEECH: cancelling an accidental voice edit must never destroy the words the user spoke; spoken edit buffers are preserved for instant one-click or spoken (“keep that” / “literal”) recovery at the write head, and stale selections or idle cursors must not hijack natural dictation.',
+          'COMMANDS: the owner wants both spoken text commands and spoken editing commands (including counted deletes like “delete five words”, plus universal undo and back-out). How editing commands are told apart from text is an open question (see Command system).',
+          'CRAFT & MOTION: unchanged text stays completely calm with zero false flashing or rippling; deliberate state transitions (such as committing an edit with “done”, or dissolving deleted words) should use refined, luminous, luxury-grade animations that guide the eye smoothly from old state to new state.',
+          'EXTENSION: the Chrome extension (LunoProjects/AardvarkExtension) should take over focused text fields inline on the page with the full lattice experience rather than living in a separate detached dialog.'
+        ]
+      };
+    }
   static secGlossary() {
     return {
       title: 'Glossary',
@@ -439,26 +442,20 @@ class DictationDocs {
   }
 
   static secKnownLimitations() {
-    return {
-      title: 'Known limitations in the current code',
-      list: [
-        'Choice regions can swallow neighbouring words: the alternative for “you too” becomes “U2 concert”, not just “U2”. Fix: at display time, trim the common leading and trailing tokens shared by all alternatives of a choice and show only the differing core, keeping the model unchanged.',
-        'The write head can sit only between spans, never inside one. A user who wants to dictate into the middle of an existing sentence cannot yet. Needs stable token ids and a write-head position expressed as (span, token id).',
-        'Timing is arrival time only (see Timestamps).',
-        'Shift toggles capitalisation of the word AFTER the selected joint, which may not be the word the user clicked. See Open questions, item 1.',
-        'Typing over a word that is still being revised by the engine works through pinning, but there is no “touched” flag, so a revision that overlaps typed text can still produce an extra alternative. Harmless but noisy.',
-        'Spoken commands interpreted by the policy are per-phrase toggles, not per-occurrence.',
-        'No touch support; keyboard shortcuts have no on-screen equivalent.',
-        'Stats line and banner in the app shell still say v0.2.',
-        'Replacement rules are in memory only: they are lost on reload. Persistence is the cheapest high-value fix.',
-        'Rules are plain heard-to-written pairs: no variants, no counts, no state, no edit, no rules panel, no per-occurrence rejection, no automatic learning (only the manual “Always” button).',
-        'Rules can rewrite words the user typed or pinned, because policy items do not carry the source of the chosen alternative. Fix: pass the alternative source through DictationLattice.items and let the policy skip user and spell sources.',
-        'The literal escape protects only one following word, does not capitalise at the start of a sentence, cannot be toggled per occurrence, and there is no way to say the word “literal” itself.',
-        'No spelling mode, no teach mode, no replace-selection-by-speech, no editing commands, no command registry beyond the plain data in DictationPolicy.commands.'
-      ]
-    };
-  }
-
+      return {
+        title: 'Known limitations in the current code',
+        list: [
+          'Choice display trimming is now built (DictationLattice.choiceCoreBounds trims common leading and trailing tokens shared across all alternatives at display time and in the choice popover while preserving the lossless model).',
+          'The write head can sit between spans or mid-span via splitSpanAt, though stable per-token ids are still planned for fully index-independent joints.',
+          'Timing uses the estimation heuristic plus speechstart/speechend marks and optional mediaClock; audio recording with forced alignment (v2 measured times) is not built yet.',
+          'Shift toggles capitalisation of the word AFTER the selected joint, which may differ when the right half of a word was clicked. See Open questions, item 1.',
+          'Typing over a word that is still being revised by the engine works through pinning, but there is no “touched” flag, so a revision that overlaps typed text can still produce an extra alternative. Harmless but noisy.',
+          'Stats line and banner in the legacy DictationExperiment app shell still say v0.2.',
+          'Replacement rules persist in localStorage today; chrome.storage.sync cross-tab vocabulary sync in AardvarkExtension is planned next.',
+          'Voice commands work in DictationVoiceEditor; unifying the full command registry and timeline playback scrubber UI remains on the roadmap.'
+        ]
+      };
+    }
   static secAcceptance() {
     return {
       title: 'Acceptance scenarios (write these as replay tests)',
@@ -495,17 +492,25 @@ class DictationDocs {
   }
 
   static secStatus() {
-    return {
-      title: 'Status',
-      list: [
-        'DONE: lattice with diffing, merging, aging, learning and replay; policy layer (commands, literal, rules, joint punctuation, auto-capitalisation); hardened speech adapter; word-and-joint editing with typing, punctuation and Shift; alternatives popover with leader line; manual rule learning via “Always”; app shell with demos and this documentation (now split into per-section methods).',
-        'PARTIAL: timestamps (arrival time only); write head (between spans only); fast revert (popover only, no cycle gesture); replacement rules (in memory, plain pairs, manual teach only, per-phrase disable); literal (one following word only); text commands (built, per-phrase toggle only).',
-        'NOT BUILT: per-word spoken time and media clock; stable token ids; replace-selection-by-speech mode; editing and control commands and the command registry; rule persistence, rules panel, variants, counts, states, auto-learn, per-occurrence rejection, teach mode; spelling mode; touch support; exports (JSON, WebVTT, SRT); playback scrubber; test page for replay scenarios; commit-horizon adapter and Chrome extension; audio recording and alignment.',
-        'SPEC ONLY IN THIS VERSION OF THE DOCS: Command system, The literal escape (gaps), Spelling, Replacement rules (lifecycle, record shape, precedence).'
-      ]
-    };
-  }
-
+      return {
+        title: 'Status',
+        list: [
+          'DONE: lattice with diffing, merging, aging, learning and replay; policy layer (commands, literal, rules, joint punctuation, auto-capitalisation); hardened speech adapter; word-and-joint editing with typing, punctuation and Shift; alternatives popover with leader line; manual rule learning via “Always”; app shell with demos and this documentation (now split into per-section methods).',
+          'DONE (LatticeSurface & SVG Flyover polish): true content-diff word transitions in LatticeSurface.render so unchanged historical words never flash or ripple when spans rebuild or shift indices; calm double-rAF colour cross-fade on finalisation and mid-document edits; body-rooted 360-degree draggable SVG flyover with frame-rate-independent damping, overlap-fading Bezier ribbon, and persistent above/below/side edge-gap memory.',
+          'DONE (Luxury Silk Commit Morph & Smart Reversible Voice Commands): committing a voice edit with “done” clears the old highlight immediately, glides the replacement text from the flyover card into its exact landing coordinates, collapses the Bezier ribbon gold-to-cyan, and blooms a luminous halo around only the landed words; spoken “delete N words” / “delete that” / “undo” / “redo” / “select <phrase>” / “select all” / “deselect” / “bold that” / “italicize that” / “capitalize/lowercase/uppercase that” work with luminous SVG feedback, non-modal Undo/Literal toast pills, and post-hoc “literal” back-out.',
+          'DONE (Zero-Lost-Speech Cancel Rescue & Edit-Intent Gating): cancelling an edit preserves spoken text for instant voice (“keep that” / “literal”) or button (“📥 Keep at end”) recovery, the flyover card offers an inline “📥” send-to-end button, Web Speech revisions away from “edit” auto-bail seamlessly, DictationEngineAdapter delegates cancel/literal to onTranscript first, and idle cursors or stale selections no longer hijack normal dictation.',
+          'DONE (Draggable SVG Hull Endcaps & Fuzzy Punctuation Handles): direct 2D line-aware dragging on the glowing start/end diamond caps (with seamless endpoint crossover and live mid-voice-edit range resizing) plus a floating trailing-punctuation toggle pill beside the end cap.',
+          'DONE (Persistent Source-Aware Replacement Rules & Reject-Once Popover): tokens carry their source so user-typed and spelled words are never rewritten by rules; rules persist in localStorage with applied/rejected counts, exact mixed-case preservation (“iPhone”), non-modal “Always write …?” offer on first correction, automatic learning on second identical correction, per-occurrence “Use what I said here” rejection, inline rule target editing, and auto-demote after repeated rejections.',
+          'DONE (Spelling Mode & Voice Teach Mode): pure data-driven SPELL_TABLE and decodeSpelledTokens in DictationPolicy support plain letters, NATO phonetic alphabet, speech-engine letter homophones, “capital”, digits, and internal hyphens both inline during dictation and live inside voice edits (with 1-click “✓ Teach rule” offer), plus spoken “teach <heard> as <written>” and “always write <written> for <heard>” commands.',
+          'DONE (Per-Word Timestamps, Timeline Playback Scrubber & Video Caption Export): DictationEngineAdapter forwards audiostart/soundstart/speechstart/speechend marks with wall, session, and optional mediaClock timestamps; DictationLattice estimates monotonic per-word intervals with revision timing inheritance (Timing Rule 1) and preserves timings across cold compact(); DictationPolicy merges combined intervals across rules and spells (Timing Rule 4); DictationTimelineDrawer provides live karaoke playback, optional <video> sync, and 1-click WebVTT / SRT / Timed JSON exports.',
+          'DONE (Display Choice Trimming & Touch Bottom-Sheet Ergonomics): DictationLattice.choiceCoreBounds trims swallowed common leading and trailing words from choice underlines and popover chips/rules while keeping the model lossless; touch/narrow viewports render popovers as thumb-friendly 44px bottom sheets, and 480ms touch long-press moves the write head with haptic + cyan halo feedback.',
+          'DONE (Chrome Extension Inline Field Takeover + Cross-Tab Vocab Sync — AardvarkExtension v1.1.1): bundled the full Lattice + SVG Flyover + Voice Editor + Spelling + Timestamps + Timeline Drawer stack into AardvarkExtension/vendor/dictation/ with AardvarkInlineDictation taking over focused textareas, inputs, and contenteditable editors directly in place, live chrome.storage.sync vocabulary sharing across tabs/origins, opt-in floating 🎙️ field pill (DictationFieldBadge.js), idempotent Alt+Shift+D shortcut, popup launcher, and strict-site mic fallback; registered LatticeOverlaySvg.js and DictationTimelineDrawer.js natively in Luno/luno.json.',
+          'PARTIAL: write head (between spans + splitSpanAt mid-span); fast revert (popover + Up/Down arrow cycling); text commands (built, per-occurrence override supported via popover).',
+          'NOT BUILT: WebMIDI controller hooks; audio recording and forced alignment.',
+          'SPEC ONLY IN THIS VERSION OF THE DOCS: Command system (full registry), Audio forced alignment.'
+        ]
+      };
+    }
   static secRoadmap() {
     return {
       title: 'Roadmap (each step small enough for one response)',

@@ -87,94 +87,136 @@ class RelativeFrame3D {
       }
       return { x: bx, y: by, z: bz };
     }
+
   getPlaneSpec(planeKey) {
-      const list = this.planeProvider ? this.planeProvider() : this.customPlanes;
-      if (Array.isArray(list) && list.length > 0) {
-        const hit = list.find((p) => (p.key || p.axis) === planeKey) || list[0];
-        if (hit && hit.normal) {
-          const n = hit.normal.clone().normalize();
-          let u = hit.uAxis ? hit.uAxis.clone() : null;
-          if (!u || u.lengthSq() < 1e-6) {
-            u = Math.abs(n.y) < 0.9 ? new this.THREE.Vector3(0, 1, 0) : new this.THREE.Vector3(1, 0, 0);
-            u.crossVectors(u, n);
+        const list = this.planeProvider ? this.planeProvider() : this.customPlanes;
+        if (Array.isArray(list) && list.length > 0) {
+          const hit = list.find((p) => (p.key || p.axis) === planeKey) || list[0];
+          if (hit && hit.normal) {
+            const n = hit.normal.clone().normalize();
+            let u = hit.uAxis ? hit.uAxis.clone() : null;
+            if (!u || u.lengthSq() < 1e-6) {
+              u = Math.abs(n.y) < 0.9 ? new this.THREE.Vector3(0, 1, 0) : new this.THREE.Vector3(1, 0, 0);
+              u.crossVectors(u, n);
+            }
+            u.addScaledVector(n, -u.dot(n)).normalize();
+            const v = hit.vAxis ? hit.vAxis.clone().normalize() : new this.THREE.Vector3().crossVectors(n, u).normalize();
+            return {
+              axis: hit.key || hit.axis,
+              label: hit.label || String(hit.key || hit.axis).toUpperCase(),
+              colorHex: hit.colorHex !== undefined ? hit.colorHex : 0x38bdf8,
+              colorCss: hit.colorCss || '#38bdf8',
+              normal: n,
+              uAxis: u,
+              vAxis: v,
+              uColor: hit.uColor !== undefined ? hit.uColor : (hit.colorHex || 0x38bdf8),
+              vColor: hit.vColor !== undefined ? hit.vColor : (hit.colorHex || 0x38bdf8),
+              allowU: hit.allowU !== false,
+              allowV: hit.allowV !== false,
+              allowNormal: hit.allowNormal !== false,
+              allowRotate: hit.allowRotate !== false,
+              taskBias: hit.taskBias !== undefined ? Number(hit.taskBias) : (hit.bias !== undefined ? Number(hit.bias) : 0),
+              minViewAlign: hit.minViewAlign !== undefined ? Number(hit.minViewAlign) : 0.24,
+              meta: hit.meta || null
+            };
           }
-          u.addScaledVector(n, -u.dot(n)).normalize();
-          const v = hit.vAxis ? hit.vAxis.clone().normalize() : new this.THREE.Vector3().crossVectors(n, u).normalize();
+        }
+
+        const axes = this.getWorldAxes();
+        if (planeKey === 'x') {
           return {
-            axis: hit.key || hit.axis,
-            label: hit.label || String(hit.key || hit.axis).toUpperCase(),
-            colorHex: hit.colorHex !== undefined ? hit.colorHex : 0x38bdf8,
-            colorCss: hit.colorCss || '#38bdf8',
-            normal: n,
-            uAxis: u,
-            vAxis: v,
-            uColor: hit.uColor !== undefined ? hit.uColor : (hit.colorHex || 0x38bdf8),
-            vColor: hit.vColor !== undefined ? hit.vColor : (hit.colorHex || 0x38bdf8),
-            meta: hit.meta || null
+            axis: 'x',
+            label: 'SIDE (YZ)',
+            colorHex: 0xff334b,
+            colorCss: '#ff4d63',
+            normal: axes.x,
+            uAxis: axes.y,
+            vAxis: axes.z,
+            uColor: 0x1ee87a,
+            vColor: 0x2684ff,
+            allowU: true,
+            allowV: true,
+            allowNormal: true,
+            allowRotate: true,
+            taskBias: 0,
+            minViewAlign: 0.24,
           };
         }
-      }
-
-      const axes = this.getWorldAxes();
-      if (planeKey === 'x') {
+        if (planeKey === 'y') {
+          return {
+            axis: 'y',
+            label: 'TOP (Horiz)',
+            colorHex: 0x1ee87a,
+            colorCss: '#22e584',
+            normal: axes.y,
+            uAxis: axes.z,
+            vAxis: axes.x,
+            uColor: 0x2684ff,
+            vColor: 0xff334b,
+            allowU: true,
+            allowV: true,
+            allowNormal: true,
+            allowRotate: true,
+            taskBias: 0,
+            minViewAlign: 0.24,
+          };
+        }
         return {
-          axis: 'x',
-          label: 'SIDE (YZ)',
-          colorHex: 0xff334b,
-          colorCss: '#ff4d63',
-          normal: axes.x,
-          uAxis: axes.y,
-          vAxis: axes.z,
-          uColor: 0x1ee87a,
-          vColor: 0x2684ff,
+          axis: 'z',
+          label: 'FRONT (XY)',
+          colorHex: 0x2684ff,
+          colorCss: '#38bdf8',
+          normal: axes.z,
+          uAxis: axes.x,
+          vAxis: axes.y,
+          uColor: 0xff334b,
+          vColor: 0x1ee87a,
+          allowU: true,
+          allowV: true,
+          allowNormal: true,
+          allowRotate: true,
+          taskBias: 0,
+          minViewAlign: 0.24,
         };
       }
-      if (planeKey === 'y') {
-        return {
-          axis: 'y',
-          label: 'TOP (Horiz)',
-          colorHex: 0x1ee87a,
-          colorCss: '#22e584',
-          normal: axes.y,
-          uAxis: axes.z,
-          vAxis: axes.x,
-          uColor: 0x2684ff,
-          vColor: 0xff334b,
-        };
-      }
-      return {
-        axis: 'z',
-        label: 'FRONT (XY)',
-        colorHex: 0x2684ff,
-        colorCss: '#38bdf8',
-        normal: axes.z,
-        uAxis: axes.x,
-        vAxis: axes.y,
-        uColor: 0xff334b,
-        vColor: 0x1ee87a,
-      };
-    }
 
   rankPlanesForView(camera, worldPoint) {
-      const pool = this.getPlaneKeys();
-      if (!camera || !worldPoint) {
-        if (this.defaultPlane && pool.includes(this.defaultPlane)) {
-          return [this.defaultPlane, ...pool.filter((k) => k !== this.defaultPlane)];
+        const pool = this.getPlaneKeys();
+        const biasMap = this.planeBias || {};
+        if (!camera || !worldPoint) {
+          const fallback = pool.map((k) => {
+            const sp = this.getPlaneSpec(k);
+            const planarDofs = (sp.allowU !== false ? 1 : 0) + (sp.allowV !== false ? 1 : 0);
+            const rotDof = sp.allowRotate !== false ? 1 : 0;
+            const normDof = sp.allowNormal !== false ? 1 : 0;
+            const defBoost = this.defaultPlane === k ? 0.5 : 0;
+            return {
+              axis: k,
+              score: planarDofs * 0.14 + rotDof * 0.22 + normDof * 0.04 + (Number(sp.taskBias) || 0) + (Number(biasMap[k]) || 0) + defBoost
+            };
+          });
+          fallback.sort((a, b) => b.score - a.score);
+          return fallback.map((s) => s.axis);
         }
-        return pool.slice();
-      }
-      const viewDir = worldPoint.clone().sub(camera.position).normalize();
-      const biasMap = this.planeBias || {};
-      const scores = pool.map((k) => {
-        const sp = this.getPlaneSpec(k);
-        const align = Math.abs(sp.normal.dot(viewDir));
-        const bias = align >= 0.14 ? (Number(biasMap[k]) || 0) : -0.5;
-        return { axis: k, align, score: align + bias };
-      });
-      scores.sort((a, b) => b.score - a.score);
-      return scores.map((s) => s.axis);
-    }
 
+        const viewDir = worldPoint.clone().sub(camera.position).normalize();
+        const scores = pool.map((k) => {
+          const sp = this.getPlaneSpec(k);
+          const align = Math.abs(sp.normal.dot(viewDir));
+          const minAlign = sp.minViewAlign !== undefined ? sp.minViewAlign : 0.24;
+          const planarDofs = (sp.allowU !== false ? 1 : 0) + (sp.allowV !== false ? 1 : 0);
+          const rotDof = sp.allowRotate !== false ? 1 : 0;
+          const normDof = sp.allowNormal !== false ? 1 : 0;
+          const dofScore = planarDofs * 0.14 + rotDof * 0.22 + normDof * 0.04;
+          const bias = (Number(biasMap[k]) || 0) + (Number(sp.taskBias) || 0);
+          const score = align >= minAlign
+            ? (align + dofScore + bias)
+            : (-0.90 + align + dofScore * 0.25);
+          return { axis: k, align, score };
+        });
+        scores.sort((a, b) => b.score - a.score);
+        return scores.map((s) => s.axis);
+      }
   setPreferredPlane(planeKey, camera = null, worldPoint = null) {
       if (!this.getPlaneKeys().includes(planeKey)) return;
       this.preferredPlane = planeKey;

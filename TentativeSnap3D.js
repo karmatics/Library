@@ -434,205 +434,213 @@ class TentativeSnap3D {
     }
 
   static attachChordHandler(domElement, opts = {}) {
-        if (!domElement) return () => {};
-        const camera = opts.camera || null;
-        const controls = opts.controls || null;
-        const shouldHandle = typeof opts.shouldHandleChord === 'function' ? opts.shouldHandleChord : () => true;
-        const state = {
-          firstBtn: null,
-          mmbDown: null,
-          chordConsumed: false,
-          dragChordSuppressRmbUp: false,
-          bypassCapture: false,
-          savedControlsEnabled: true,
-          suppressContextUntil: 0
-        };
+          if (!domElement) return () => {};
+          const camera = opts.camera || null;
+          const controls = opts.controls || null;
+          const shouldHandle = typeof opts.shouldHandleChord === 'function' ? opts.shouldHandleChord : () => true;
+          const state = {
+            firstBtn: null,
+            mmbDown: null,
+            chordConsumed: false,
+            dragChordSuppressRmbUp: false,
+            bypassCapture: false,
+            savedControlsEnabled: true,
+            suppressContextUntil: 0
+          };
 
-        const isUiTarget = (target) => {
-          if (!target || target === domElement) return false;
-          if (target.closest?.('#accudraw-manip-hud, .uw-dialog, button, input, select, textarea')) return true;
-          return false;
-        };
+          const markMouseSuppressed = (ms = 280) => {
+            domElement._lunoSuppressMouseUntil = performance.now() + ms;
+          };
 
-        const resetOrbitControlsPointer = () => {
-          if (!controls || !state.firstBtn || state.firstBtn.pointerId === undefined) return;
-          const pid = state.firstBtn.pointerId;
-          const wasEnabled = controls.enabled;
-          controls.enabled = true;
-          state.bypassCapture = true;
-          try {
-            if (domElement.hasPointerCapture?.(pid)) {
-              domElement.releasePointerCapture(pid);
-            }
-          } catch (_) {}
-          try {
-            domElement.dispatchEvent(new PointerEvent('pointercancel', {
-              pointerId: pid,
-              pointerType: 'mouse',
-              isPrimary: true,
-              bubbles: false
-            }));
-          } catch (_) {}
-          state.bypassCapture = false;
-          controls.enabled = wasEnabled;
-        };
+          const isUiTarget = (target) => {
+            if (!target || target === domElement) return false;
+            if (target.closest?.('#accudraw-manip-hud, .uw-dialog, button, input, select, textarea')) return true;
+            return false;
+          };
 
-        const triggerChord = (e) => {
-          if (!shouldHandle(e)) return false;
-
-          const now = performance.now();
-          state.suppressContextUntil = now + 750;
-
-          const isManipDragging = Boolean(opts.isManipDragging?.());
-          const hasManipMoved = Boolean(opts.hasManipMoved?.());
-
-          if (isManipDragging && hasManipMoved) {
-            if (typeof opts.onDragChord === 'function') {
-              const handled = opts.onDragChord(e);
-              if (handled !== false) {
-                state.dragChordSuppressRmbUp = true;
-                e.stopImmediatePropagation();
-                e.preventDefault();
-                return true;
+          const resetOrbitControlsPointer = () => {
+            if (!controls || !state.firstBtn || state.firstBtn.pointerId === undefined) return;
+            const pid = state.firstBtn.pointerId;
+            const wasEnabled = controls.enabled;
+            controls.enabled = true;
+            state.bypassCapture = true;
+            try {
+              if (domElement.hasPointerCapture?.(pid)) {
+                domElement.releasePointerCapture(pid);
               }
-            }
-          }
+            } catch (_) {}
+            try {
+              domElement.dispatchEvent(new PointerEvent('pointercancel', {
+                pointerId: pid,
+                pointerType: 'mouse',
+                isPrimary: true,
+                bubbles: false
+              }));
+            } catch (_) {}
+            state.bypassCapture = false;
+            controls.enabled = wasEnabled;
+          };
 
-          if (isManipDragging && !hasManipMoved) {
-            opts.cancelManipMicroDrag?.();
-          }
+          const triggerChord = (e) => {
+            if (!shouldHandle(e)) return false;
 
-          if (controls) {
-            state.savedControlsEnabled = controls.enabled;
-            resetOrbitControlsPointer();
-            controls.enabled = false;
-            if (
-              state.firstBtn &&
-              (now - state.firstBtn.at) < 260 &&
-              Math.hypot(e.clientX - state.firstBtn.x, e.clientY - state.firstBtn.y) < 14
-            ) {
-              if (camera && state.firstBtn.camPos) camera.position.copy(state.firstBtn.camPos);
-              if (controls.target && state.firstBtn.target) controls.target.copy(state.firstBtn.target);
-              camera?.lookAt(controls.target);
-              controls.update?.();
-            }
-          }
-          state.chordConsumed = true;
-          e.stopImmediatePropagation();
-          e.preventDefault();
-          opts.onChord?.(e);
-          return true;
-        };
+            const now = performance.now();
+            state.suppressContextUntil = now + 750;
+            markMouseSuppressed(320);
 
-        const onPointerDown = (e) => {
-          if (state.bypassCapture || isUiTarget(e.target)) return;
-          const now = performance.now();
+            const isManipDragging = Boolean(opts.isManipDragging?.());
+            const hasManipMoved = Boolean(opts.hasManipMoved?.());
 
-          if ((e.buttons & 3) === 3) {
-            triggerChord(e);
-            return;
-          }
-
-          if (e.button === 0 || e.button === 2) {
-            state.firstBtn = {
-              button: e.button,
-              pointerId: e.pointerId,
-              x: e.clientX,
-              y: e.clientY,
-              at: now,
-              camPos: camera ? camera.position.clone() : null,
-              target: controls?.target ? controls.target.clone() : null
-            };
-          } else if (e.button === 1) {
-            state.mmbDown = { x: e.clientX, y: e.clientY, at: now };
-          }
-        };
-
-        const onMouseDown = (e) => {
-          if (state.bypassCapture || isUiTarget(e.target)) return;
-          if ((e.buttons & 3) === 3 && !state.chordConsumed && !state.dragChordSuppressRmbUp) {
-            triggerChord(e);
-          }
-        };
-
-        const onPointerMove = (e) => {
-          if (state.bypassCapture || isUiTarget(e.target)) return;
-          if ((e.buttons & 3) === 3 && !state.chordConsumed && !state.dragChordSuppressRmbUp) {
-            triggerChord(e);
-          }
-        };
-
-        const onPointerUp = (e) => {
-          if (state.bypassCapture) return;
-          const now = performance.now();
-          if (state.dragChordSuppressRmbUp && e.button === 2) {
-            state.dragChordSuppressRmbUp = false;
-            e.stopImmediatePropagation();
-            e.preventDefault();
-            return;
-          }
-          if (state.chordConsumed) {
-            if ((e.buttons & 3) === 0) {
-              state.chordConsumed = false;
-              try {
-                if (e.pointerId !== undefined && domElement.hasPointerCapture?.(e.pointerId)) {
-                  domElement.releasePointerCapture(e.pointerId);
+            if (isManipDragging && hasManipMoved) {
+              if (typeof opts.onDragChord === 'function') {
+                const handled = opts.onDragChord(e);
+                if (handled !== false) {
+                  state.dragChordSuppressRmbUp = true;
+                  e.stopImmediatePropagation();
+                  e.preventDefault();
+                  return true;
                 }
-              } catch (_) {}
-              if (controls) controls.enabled = state.savedControlsEnabled !== false;
-            }
-            e.stopImmediatePropagation();
-            e.preventDefault();
-            return;
-          }
-          if (e.button === 1 && state.mmbDown) {
-            const dist = Math.hypot(e.clientX - state.mmbDown.x, e.clientY - state.mmbDown.y);
-            const dt = now - state.mmbDown.at;
-            state.mmbDown = null;
-            if (dist <= 6 && dt < 450 && !isUiTarget(e.target) && shouldHandle(e)) {
-              if (opts.onChord?.(e) !== false) {
-                e.stopImmediatePropagation();
-                e.preventDefault();
               }
             }
-          }
-        };
 
-        const onContextMenu = (e) => {
-          if (performance.now() < state.suppressContextUntil || ((e.buttons & 3) === 3 && shouldHandle(e))) {
+            if (isManipDragging && !hasManipMoved) {
+              opts.cancelManipMicroDrag?.();
+            }
+
+            if (controls) {
+              state.savedControlsEnabled = controls.enabled;
+              resetOrbitControlsPointer();
+              controls.enabled = false;
+              if (
+                state.firstBtn &&
+                (now - state.firstBtn.at) < 260 &&
+                Math.hypot(e.clientX - state.firstBtn.x, e.clientY - state.firstBtn.y) < 14
+              ) {
+                if (camera && state.firstBtn.camPos) camera.position.copy(state.firstBtn.camPos);
+                if (controls.target && state.firstBtn.target) controls.target.copy(state.firstBtn.target);
+                camera?.lookAt(controls.target);
+                controls.update?.();
+              }
+            }
+            state.chordConsumed = true;
+            e.stopImmediatePropagation();
             e.preventDefault();
-            e.stopPropagation();
-          }
-        };
+            opts.onChord?.(e);
+            return true;
+          };
 
-        const onBlur = () => {
-          if (state.chordConsumed && controls) {
-            controls.enabled = state.savedControlsEnabled !== false;
-          }
-          state.chordConsumed = false;
-          state.dragChordSuppressRmbUp = false;
-          state.firstBtn = null;
-          state.mmbDown = null;
-        };
+          const onPointerDown = (e) => {
+            if (state.bypassCapture || isUiTarget(e.target)) return;
+            const now = performance.now();
 
-        domElement.addEventListener('pointerdown', onPointerDown, true);
-        domElement.addEventListener('mousedown', onMouseDown, true);
-        domElement.addEventListener('contextmenu', onContextMenu, true);
-        window.addEventListener('pointermove', onPointerMove, true);
-        window.addEventListener('pointerup', onPointerUp, true);
-        window.addEventListener('pointercancel', onPointerUp, true);
-        window.addEventListener('blur', onBlur);
+            if ((e.buttons & 3) === 3) {
+              triggerChord(e);
+              return;
+            }
 
-        return () => {
-          domElement.removeEventListener('pointerdown', onPointerDown, true);
-          domElement.removeEventListener('mousedown', onMouseDown, true);
-          domElement.removeEventListener('contextmenu', onContextMenu, true);
-          window.removeEventListener('pointermove', onPointerMove, true);
-          window.removeEventListener('pointerup', onPointerUp, true);
-          window.removeEventListener('pointercancel', onPointerUp, true);
-          window.removeEventListener('blur', onBlur);
-        };
-      }
+            if (e.button === 0 || e.button === 2) {
+              state.firstBtn = {
+                button: e.button,
+                pointerId: e.pointerId,
+                x: e.clientX,
+                y: e.clientY,
+                at: now,
+                camPos: camera ? camera.position.clone() : null,
+                target: controls?.target ? controls.target.clone() : null
+              };
+            } else if (e.button === 1) {
+              state.mmbDown = { x: e.clientX, y: e.clientY, at: now };
+            }
+          };
+
+          const onMouseDown = (e) => {
+            if (state.bypassCapture || isUiTarget(e.target)) return;
+            if ((e.buttons & 3) === 3 && !state.chordConsumed && !state.dragChordSuppressRmbUp) {
+              triggerChord(e);
+            }
+          };
+
+          const onPointerMove = (e) => {
+            if (state.bypassCapture || isUiTarget(e.target)) return;
+            if ((e.buttons & 3) === 3 && !state.chordConsumed && !state.dragChordSuppressRmbUp) {
+              triggerChord(e);
+            }
+          };
+
+          const onPointerUp = (e) => {
+            if (state.bypassCapture) return;
+            const now = performance.now();
+            if (state.dragChordSuppressRmbUp && e.button === 2) {
+              state.dragChordSuppressRmbUp = false;
+              markMouseSuppressed(260);
+              e.stopImmediatePropagation();
+              e.preventDefault();
+              return;
+            }
+            if (state.chordConsumed) {
+              markMouseSuppressed(260);
+              if ((e.buttons & 3) === 0) {
+                state.chordConsumed = false;
+                try {
+                  if (e.pointerId !== undefined && domElement.hasPointerCapture?.(e.pointerId)) {
+                    domElement.releasePointerCapture(e.pointerId);
+                  }
+                } catch (_) {}
+                if (controls) controls.enabled = state.savedControlsEnabled !== false;
+              }
+              e.stopImmediatePropagation();
+              e.preventDefault();
+              return;
+            }
+            if (e.button === 1 && state.mmbDown) {
+              const dist = Math.hypot(e.clientX - state.mmbDown.x, e.clientY - state.mmbDown.y);
+              const dt = now - state.mmbDown.at;
+              state.mmbDown = null;
+              if (dist <= 6 && dt < 450 && !isUiTarget(e.target) && shouldHandle(e)) {
+                markMouseSuppressed(260);
+                if (opts.onChord?.(e) !== false) {
+                  e.stopImmediatePropagation();
+                  e.preventDefault();
+                }
+              }
+            }
+          };
+
+          const onContextMenu = (e) => {
+            if (performance.now() < state.suppressContextUntil || ((e.buttons & 3) === 3 && shouldHandle(e))) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          };
+
+          const onBlur = () => {
+            if (state.chordConsumed && controls) {
+              controls.enabled = state.savedControlsEnabled !== false;
+            }
+            state.chordConsumed = false;
+            state.dragChordSuppressRmbUp = false;
+            state.firstBtn = null;
+            state.mmbDown = null;
+          };
+
+          domElement.addEventListener('pointerdown', onPointerDown, true);
+          domElement.addEventListener('mousedown', onMouseDown, true);
+          domElement.addEventListener('contextmenu', onContextMenu, true);
+          window.addEventListener('pointermove', onPointerMove, true);
+          window.addEventListener('pointerup', onPointerUp, true);
+          window.addEventListener('pointercancel', onPointerUp, true);
+          window.addEventListener('blur', onBlur);
+
+          return () => {
+            domElement.removeEventListener('pointerdown', onPointerDown, true);
+            domElement.removeEventListener('mousedown', onMouseDown, true);
+            domElement.removeEventListener('contextmenu', onContextMenu, true);
+            window.removeEventListener('pointermove', onPointerMove, true);
+            window.removeEventListener('pointerup', onPointerUp, true);
+            window.removeEventListener('pointercancel', onPointerUp, true);
+            window.removeEventListener('blur', onBlur);
+          };
+        }
   dispose() {
     this.hideReticle();
     if (this._reticleGroup && this._reticleGroup.parent) {

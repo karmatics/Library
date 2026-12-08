@@ -686,40 +686,43 @@ class ThreeJSLoader {
   }
 
   static resolveAppUrl(relPath) {
-    const clean = String(relPath || '').replace(/^\/+/, '');
-    const resolveFromLoc = (loc) => {
-      if (!loc) return null;
-      const origin = loc.origin && loc.origin !== 'null' ? loc.origin : '';
-      const pathname = loc.pathname || '';
-      for (const appName of ['Assets', 'Workshop', 'WorkshopAssets', 'PleasureAndPain', 'DjController', 'Gears', 'human', 'ChristmasTree', 'Fireplace', 'CyberSteamPunk']) {
-        const idx = pathname.indexOf('/' + appName);
-        if (idx !== -1 && (pathname.length === idx + appName.length + 1 || pathname[idx + appName.length + 1] === '/')) {
-          const prefix = pathname.slice(0, idx);
-          return origin ? `${origin}${prefix}/${clean}` : `${prefix}/${clean}`;
+      const clean = String(relPath || '').replace(/^\/+/, '');
+      const resolveFromLoc = (loc) => {
+        if (!loc) return null;
+        const origin = loc.origin && loc.origin !== 'null' ? loc.origin : '';
+        const pathname = loc.pathname || '';
+        for (const appName of [
+          'Assets', 'Workshop', 'WorkshopAssets', 'PleasureAndPain', 'DjController',
+          'Gears', 'human', 'ChristmasTree', 'DNABases', 'JackOLantern', 'HoloStand',
+          'teacup', 'Fireplace', 'CyberSteamPunk'
+        ]) {
+          const idx = pathname.indexOf('/' + appName);
+          if (idx !== -1 && (pathname.length === idx + appName.length + 1 || pathname[idx + appName.length + 1] === '/')) {
+            const prefix = pathname.slice(0, idx);
+            return origin ? `${origin}${prefix}/${clean}` : `${prefix}/${clean}`;
+          }
         }
-      }
-      const host = loc.hostname || '';
-      if (host.endsWith('.github.io')) {
-        const user = host.split('.')[0] || 'karmatics';
-        return `https://${user}.github.io/${clean}`;
-      }
-      return origin ? `${origin}/${clean}` : null;
-    };
+        const host = loc.hostname || '';
+        if (host.endsWith('.github.io')) {
+          const user = host.split('.')[0] || 'karmatics';
+          return `https://${user}.github.io/${clean}`;
+        }
+        return origin ? `${origin}/${clean}` : null;
+      };
 
-    if (typeof window !== 'undefined' && window.location) {
-      if (window.location.protocol === 'about:') {
-        try {
-          const parentUrl = resolveFromLoc(window.parent?.location);
-          if (parentUrl) return parentUrl;
-        } catch (e) {}
-        return `https://karmatics.github.io/${clean}`;
+      if (typeof window !== 'undefined' && window.location) {
+        if (window.location.protocol === 'about:') {
+          try {
+            const parentUrl = resolveFromLoc(window.parent?.location);
+            if (parentUrl) return parentUrl;
+          } catch (e) {}
+          return `https://karmatics.github.io/${clean}`;
+        }
+        const directUrl = resolveFromLoc(window.location);
+        if (directUrl) return directUrl;
       }
-      const directUrl = resolveFromLoc(window.location);
-      if (directUrl) return directUrl;
+      return `/${clean}`;
     }
-    return `/${clean}`;
-  }
-
   static async ensureDraco(loader, app = null) {
     if (!loader) return null;
     if (!loader._dracoPromise) {

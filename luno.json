@@ -1,7 +1,7 @@
 {
   "name": "Library",
   "version": "1.0.1",
-  "description": "Shared Component & Tool Hub (ThreeJSLoader, UITools, DocumentReader, CadPlanItemNotes, CadPlanDocumentEditor, CadPlanAardvark, CommunityOracle, etc.)",
+  "description": "Shared Component & Tool Hub (ThreeJSLoader, UITools, DocumentReader, AccuDrawManipulator, SceneObjectInteractor, CadModules, CadPlanItemNotes, etc.)",
   "type": "luno-library",
   "main": [
     "DomBasics.js",
@@ -21,6 +21,77 @@
     "CadPlanDocumentEditor.js",
     "CadPlanAardvark.js"
   ],
+  "visibilitySets": {
+    "manipulator-core": {
+      "description": "Direct-3D SmartPlane / AccuDrawManipulator facade & 7 submodules (skeletons for axis/dial/scale)",
+      "trimMode": "public",
+      "files": [
+        "Library/luno.json",
+        "Library/AccuDrawManipulator.js",
+        "Library/manipulator/AccuDrawContextHints.js",
+        "Library/manipulator/RelativeFrame3D.js",
+        "Library/manipulator/TwoBoneIKSolver3D.js",
+        "Library/manipulator/PlaneFlipper3D.js:public",
+        "Library/manipulator/AxisGesture3D.js:skeleton",
+        "Library/manipulator/Dial3D.js:skeleton",
+        "Library/manipulator/ScaleHandles3D.js:skeleton"
+      ]
+    },
+    "scene-interactor-light": {
+      "description": "Shared 3D object picking, TentativeSnap3D, HierarchyGroupKit, SupportSurface3D & ViewDepth3D",
+      "trimMode": "public",
+      "files": [
+        "Library/luno.json",
+        "Library/SceneObjectInteractor.js:public",
+        "Library/TentativeSnap3D.js:public",
+        "Library/SelectionOutlineFX.js:public",
+        "Library/HierarchyGroupKit.js",
+        "Library/ScenePropKit.js",
+        "Library/SupportSurface3D.js:public",
+        "Library/ViewDepth3D.js",
+        "Library/CameraViewTools.js:public"
+      ]
+    },
+    "cad-accudraw-core": {
+      "description": "Classic AccuDraw kernel (CadModules, AccuDraw, AccuDrawLogic, EventHandlers, TentativePointHandler, ViewManipulator)",
+      "trimMode": "public",
+      "files": [
+        "Library/luno.json",
+        "Library/CadModules.js:public",
+        "Library/cad/AccuDraw.js:public",
+        "Library/cad/accudraw/AccuDrawLogic.js:public",
+        "Library/cad/EventHandlers.js",
+        "Library/cad/TentativePointHandler.js:public",
+        "Library/cad/ViewManipulator.js:public",
+        "Library/cad/TransformView.js:skeleton",
+        "Library/cad/SmartDrawKeys.js:public"
+      ]
+    },
+    "docs-engine-light": {
+      "description": "DocumentReader, inline Comments adapter, Aardvark & In-Situ Editor",
+      "trimMode": "public",
+      "files": [
+        "Library/luno.json",
+        "Library/DocumentReader.js:public",
+        "Library/CadPlanDataRegistry.js",
+        "Library/CadPlanItemNotes.js:public",
+        "Library/CadPlanDocumentEditor.js:public",
+        "Library/CadPlanAardvark.js:skeleton",
+        "Library/SupabaseCommentsAdapter.js:public"
+      ]
+    },
+    "dictation-light": {
+      "description": "DictationWidget + Lattice speech engine",
+      "trimMode": "public",
+      "files": [
+        "Library/luno.json",
+        "Library/DictationWidget.js:public",
+        "Library/DictationLattice.js:public",
+        "Library/DictationPolicy.js:public",
+        "Library/DictationEngineAdapter.js:public"
+      ]
+    }
+  },
   "capabilities": {
     "writeFiles": true,
     "runScripts": true,
