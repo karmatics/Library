@@ -1,7 +1,7 @@
 {
   "name": "Library",
   "version": "1.0.1",
-  "description": "Shared Component & Tool Hub (ThreeJSLoader, UITools, DocumentReader, AccuDrawManipulator, SceneObjectInteractor, CadModules, CadPlanItemNotes, etc.)",
+  "description": "Shared Component & Tool Hub (ThreeJSLoader, UITools, DocumentReader, AccuDrawManipulator, SceneObjectInteractor, CadModules, CadPlanItemNotes, PianoPerformanceKit, LunoGlbLab, etc.)",
   "type": "luno-library",
   "main": [
     "DomBasics.js",
@@ -13,6 +13,8 @@
     "SliderControl.js",
     "ColorPicker.js",
     "KeyCommandHandler.js",
+    "PianoPerformanceKit.js",
+    "LunoGlbLab.js",
     "SidePanel.js",
     "CodeMirrorWidget.js",
     "CommunityOracle.js",

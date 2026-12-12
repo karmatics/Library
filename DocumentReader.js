@@ -385,239 +385,282 @@ class DocumentReader {
     }
 
   async init() {
-        this.container.innerHTML = '';
-        globalThis._activeDocumentReader = this;
-
-        document.documentElement.style.overflowY = 'auto';
-        document.body.style.overflowY = 'auto';
-        document.documentElement.style.height = 'auto';
-        document.body.style.height = 'auto';
-
-        if (this.container && this.container.style) {
-          this.container.style.overflow = 'visible';
-          this.container.style.height = 'auto';
-          this.container.style.minHeight = '100vh';
-        }
-
-        if (typeof LunoLoader !== 'undefined') {
-          if (typeof LunoLoader.ensureCommentsLoaded === 'function') {
-            try { await LunoLoader.ensureCommentsLoaded(); } catch (e) {}
+          const isEmbedded = Boolean(this.options.embedded);
+          if (!isEmbedded) {
+            this.container.innerHTML = '';
           }
-          if (typeof LunoLoader.ensurePartialEngineLoaded === 'function') {
-            try { await LunoLoader.ensurePartialEngineLoaded(); } catch (e) {}
+          globalThis._activeDocumentReader = this;
+
+          if (!isEmbedded) {
+            document.documentElement.style.overflowY = 'auto';
+            document.body.style.overflowY = 'auto';
+            document.documentElement.style.height = 'auto';
+            document.body.style.height = 'auto';
+
+            if (this.container && this.container.style) {
+              this.container.style.overflow = 'visible';
+              this.container.style.height = 'auto';
+              this.container.style.minHeight = '100vh';
+            }
+          }
+
+          if (typeof LunoLoader !== 'undefined') {
+            if (typeof LunoLoader.ensureCommentsLoaded === 'function') {
+              try { await LunoLoader.ensureCommentsLoaded(); } catch (e) {}
+            }
+            if (typeof LunoLoader.ensurePartialEngineLoaded === 'function') {
+              try { await LunoLoader.ensurePartialEngineLoaded(); } catch (e) {}
+            }
+          }
+
+          const savedTheme = localStorage.getItem('dr_theme') || 'dark';
+          if (!isEmbedded) {
+            document.body.classList.remove('theme-dark', 'theme-blueprint', 'theme-phosphor');
+            if (savedTheme === 'blueprint') document.body.classList.add('theme-blueprint');
+            else if (savedTheme === 'phosphor') document.body.classList.add('theme-phosphor');
+            else document.body.classList.add('theme-dark');
+          }
+
+          this._renderChrome();
+          this.toggleTheme(savedTheme);
+          this.renderCurrentDocument();
+
+          if (typeof UniversalCommentsOverlay !== 'undefined' && this.articleContainer) {
+            UniversalCommentsOverlay.attach(this.articleContainer, {
+              dossierId: this.options.dossierId || this.brandTitle,
+              getPageId: () => this.currentPageId
+            });
+          }
+
+          if (typeof MockServerAPI !== 'undefined' && typeof MockServerAPI.subscribe === 'function') {
+            this._unsubComments = MockServerAPI.subscribe(() => {
+              this._syncCommentsUiState();
+            });
+          }
+
+          if (typeof PartialDocumentEngine !== 'undefined' && typeof PartialDocumentEngine.subscribe === 'function') {
+            this._unsubPartial = PartialDocumentEngine.subscribe(() => {
+              this._syncPartialPills();
+            });
+          }
+
+          const ItemNotes = this.itemNotes;
+          if (ItemNotes && typeof ItemNotes.subscribe === 'function') {
+            this._unsubNotes = ItemNotes.subscribe(() => {
+              this._updateBlockNoteBadges();
+            });
+          }
+
+          if (!isEmbedded) {
+            this._routeHandler = () => this._handleUrlRouting();
+            window.addEventListener('hashchange', this._routeHandler, { passive: true });
+            window.addEventListener('popstate', this._routeHandler, { passive: true });
+          }
+
+          this._keyboardTourHandler = (e) => {
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+            if (e.key === 'Escape') {
+              const menu = document.getElementById('dr-header-overflow-menu');
+              if (menu) menu.remove();
+            }
+          };
+          window.addEventListener('keydown', this._keyboardTourHandler);
+
+          if (!isEmbedded) {
+            const parsed = this._parseUrlRoute();
+            if (parsed.anchorId) {
+              setTimeout(() => this.highlightTarget(parsed.anchorId), 300);
+            }
           }
         }
 
-        const savedTheme = localStorage.getItem('dr_theme') || 'dark';
-        document.body.classList.remove('theme-dark', 'theme-blueprint', 'theme-phosphor');
-        if (savedTheme === 'blueprint') document.body.classList.add('theme-blueprint');
-        else if (savedTheme === 'phosphor') document.body.classList.add('theme-phosphor');
-        else document.body.classList.add('theme-dark');
+  _renderChrome() {
+        const isEmbedded = Boolean(this.options.embedded);
+        this.navPageButtons = {};
+        const resolveActiveSidePanel = () => {
+          return this.options.sidePanel || globalThis._portalInstance?.sidePanel || globalThis._economicsInstance?.sidePanel || globalThis._quoraToysAppInstance?.sidePanel ||
+            globalThis._cadPlanInstance?.sidePanel || globalThis._homeSetupInstance?.sidePanel || globalThis._opusInstance?.sidePanel ||
+            this.navSidePanel || null;
+        };
 
-        this._renderChrome();
-        this.toggleTheme(savedTheme);
-        this.renderCurrentDocument();
-
-        if (typeof UniversalCommentsOverlay !== 'undefined' && this.articleContainer) {
-          UniversalCommentsOverlay.attach(this.articleContainer, {
-            dossierId: this.options.dossierId || this.brandTitle,
-            getPageId: () => this.currentPageId
-          });
+        const leftNavChildren = [];
+        const spaCtx = globalThis._lunoSpaHostContext || null;
+        if (spaCtx && typeof spaCtx.onNavigateHome === 'function') {
+          leftNavChildren.push(makeElement('button', {
+            className: 'dr-nav-btn primary',
+            id: 'dr-btn-spa-portal-home',
+            style: { padding: '5px 12px', fontSize: '0.78rem', borderRadius: '20px' },
+            onclick: () => spaCtx.onNavigateHome()
+          }, '← Portal'));
         }
 
-        if (typeof MockServerAPI !== 'undefined' && typeof MockServerAPI.subscribe === 'function') {
-          this._unsubComments = MockServerAPI.subscribe(() => {
-            this._syncCommentsUiState();
-          });
+        const sidePanelBtn = makeElement('button', {
+          className: 'dr-nav-btn', id: 'dr-btn-sidepanel-toggle', title: 'Toggle Navigation & Chapter Outline Sidebar',
+          style: { padding: '5px 12px', fontSize: '0.78rem', fontWeight: '800', color: '#00f2fe', borderColor: 'rgba(0, 242, 254, 0.45)', background: 'rgba(0, 242, 254, 0.08)', borderRadius: '20px' },
+          onclick: () => {
+            const sp = resolveActiveSidePanel();
+            if (sp && typeof sp.toggle === 'function') sp.toggle(!sp.isOpen);
+            else this.toggleNavigationSidePanel();
+          }
+        }, '☰ Chapters');
+        leftNavChildren.push(sidePanelBtn);
+
+        leftNavChildren.push(makeElement('div', { className: 'dr-brand', onclick: () => this.switchPage(this.pages[0]?.id, !isEmbedded) }, [
+          makeElement('span', { style: { fontSize: '1.1rem' } }, this.brandIcon),
+          makeElement('span', { style: { letterSpacing: '0.04em' } }, this.brandTitle)
+        ]));
+
+        this.activeChapterBreadcrumb = makeElement('div', {
+          id: 'dr-active-chapter-breadcrumb',
+          style: { fontFamily: 'var(--dr-font-sans)', fontSize: '0.82rem', fontWeight: '700', color: 'var(--dr-text-subtle)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, padding: '0 8px', userSelect: 'none' }
+        }, this.pages.find(p => p.id === this.currentPageId)?.title || this.brandTitle);
+
+        const rightControls = [];
+        const dossierId = this.options.dossierId || this.brandTitle;
+
+        if (spaCtx && typeof spaCtx.onOpenComposed === 'function') {
+          this.composedNavBtn = makeElement('button', {
+            className: 'dr-nav-btn', id: 'dr-btn-view-composed',
+            style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.45)', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '16px' },
+            onclick: () => spaCtx.onOpenComposed()
+          }, '🧩 Composed Page');
+          rightControls.push(this.composedNavBtn);
         }
 
-        if (typeof PartialDocumentEngine !== 'undefined' && typeof PartialDocumentEngine.subscribe === 'function') {
-          this._unsubPartial = PartialDocumentEngine.subscribe(() => {
-            this._syncPartialPills();
-          });
+        this.directivesNavBtn = makeElement('button', {
+          className: 'dr-nav-btn', id: 'dr-btn-comments-hub', title: 'Open Central Comments Hub (view, filter & combine comments)',
+          style: { padding: '5px 11px', fontSize: '0.76rem', fontWeight: '800', color: '#d2a8ff', borderColor: 'rgba(130, 87, 229, 0.55)', background: 'rgba(130, 87, 229, 0.14)', borderRadius: '16px' },
+          onclick: () => DocumentReader.openCommentsHub({ dossierId, reader: this })
+        }, '💬 Comments Hub');
+        rightControls.push(this.directivesNavBtn);
+
+        const visibleNow = DocumentReader.areInlineCommentsVisible();
+        this.toggleCommentsBtn = makeElement('button', {
+          className: 'dr-nav-btn', id: 'dr-btn-toggle-inline-comments', title: 'Show or Hide all inline comments in this document',
+          style: {
+            padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', borderRadius: '16px',
+            color: visibleNow ? '#10b981' : '#94a3b8',
+            borderColor: visibleNow ? 'rgba(16, 185, 129, 0.45)' : 'var(--dr-border)',
+            background: visibleNow ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255,255,255,0.03)'
+          },
+          onclick: () => {
+            const next = !DocumentReader.areInlineCommentsVisible();
+            DocumentReader.setInlineCommentsVisible(next);
+            this.toggleCommentsBtn.textContent = next ? '👁️ Comments: On' : '🙈 Comments: Off';
+            this.toggleCommentsBtn.style.color = next ? '#10b981' : '#94a3b8';
+            this.toggleCommentsBtn.style.borderColor = next ? 'rgba(16, 185, 129, 0.45)' : 'var(--dr-border)';
+            this._syncInlineCommentsForPage();
+          }
+        }, visibleNow ? '👁️ Comments: On' : '🙈 Comments: Off');
+        rightControls.push(this.toggleCommentsBtn);
+
+        if (this.documentEditor && typeof this.documentEditor.openRevisionManager === 'function') {
+          rightControls.push(makeElement('button', {
+            className: 'dr-nav-btn', id: 'dr-btn-revisions-manager', title: 'View & Compile In-Situ Text Revisions',
+            style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '700', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.45)', background: 'rgba(245, 158, 11, 0.08)', borderRadius: '16px' },
+            onclick: () => this.documentEditor.openRevisionManager(() => this.renderCurrentDocument(), dossierId)
+          }, '✏️ Revisions'));
         }
 
-        const ItemNotes = this.itemNotes;
-        if (ItemNotes && typeof ItemNotes.subscribe === 'function') {
-          this._unsubNotes = ItemNotes.subscribe(() => {
-            this._updateBlockNoteBadges();
-          });
+        if (typeof CadPlanAardvark !== 'undefined') {
+          rightControls.push(makeElement('button', {
+            className: 'dr-nav-btn', id: 'dr-btn-aardvark-toggle', title: 'Toggle Aardvark In-Situ Comment Picker',
+            style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '700', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.08)', borderRadius: '16px' },
+            onclick: (e) => {
+              const aard = this.aardvark || globalThis._portalInstance?.aardvark || globalThis._quoraToysAppInstance?.aardvark || globalThis._cadPlanInstance?.aardvark ||
+                globalThis._economicsInstance?.aardvark || globalThis._homeSetupInstance?.aardvark || globalThis._opusInstance?.aardvark ||
+                (this._ownAardvark ||= (() => { const a = new CadPlanAardvark({ container: this.container, dossierId, documentReader: this }); a.init(); return a; })());
+              aard.toggle();
+              e.currentTarget.style.background = aard.isActive ? '#065f46' : 'rgba(16, 185, 129, 0.08)';
+            }
+          }, '🔍 Inspect'));
         }
 
-        this._routeHandler = () => this._handleUrlRouting();
-        window.addEventListener('hashchange', this._routeHandler, { passive: true });
-        window.addEventListener('popstate', this._routeHandler, { passive: true });
+        rightControls.push(makeElement('button', {
+          className: 'dr-nav-btn', id: 'dr-btn-export-markdown', title: 'Extract Complete Document as Markdown',
+          style: { padding: '5px 11px', fontSize: '0.76rem', fontWeight: '800', color: '#00f2fe', borderColor: 'rgba(0, 242, 254, 0.45)', background: 'rgba(0, 242, 254, 0.08)', borderRadius: '16px' },
+          onclick: () => this.showExportDialog()
+        }, '📤 Export MD'));
 
-        this._keyboardTourHandler = (e) => {
-          const tag = e.target?.tagName;
-          if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
-          if (e.key === 'Escape') {
-            const menu = document.getElementById('dr-header-overflow-menu');
-            if (menu) menu.remove();
+        rightControls.push(makeElement('button', {
+          className: 'dr-nav-btn', title: 'Toggle Dark/Light Theme',
+          style: { padding: '5px 10px', fontSize: '0.8rem', borderRadius: '16px' },
+          onclick: () => this.toggleTheme()
+        }, '🌓'));
+
+        this.navBar = makeElement('nav', {
+          className: 'dr-nav-bar',
+          style: isEmbedded ? { position: 'sticky', top: '0', left: '0', width: '100%', zIndex: '45', borderRadius: '8px 8px 0 0' } : null
+        }, [
+          makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, leftNavChildren),
+          this.activeChapterBreadcrumb,
+          makeElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, rightControls)
+        ]);
+
+        this.progressTrack = makeElement('div', {
+          className: 'dr-progress-track',
+          style: isEmbedded ? { position: 'relative', top: '0', left: '0', width: '100%' } : null
+        });
+        this.progressBar = makeElement('div', { className: 'dr-progress-bar' });
+        this.progressTrack.appendChild(this.progressBar);
+
+        if (isEmbedded) {
+          this.container.appendChild(this.navBar);
+          this.container.appendChild(this.progressTrack);
+        } else {
+          document.body.appendChild(this.navBar);
+          document.body.appendChild(this.progressTrack);
+        }
+
+        if (typeof SensitiveContextGate !== 'undefined') SensitiveContextGate.syncToolbarButton(this);
+
+        this._scrollHandler = () => {
+          const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+          if (maxScroll > 0) this.progressBar.style.width = `${Math.min(100, Math.max(0, (window.scrollY / maxScroll) * 100))}%`;
+        };
+        window.addEventListener('scroll', this._scrollHandler, { passive: true });
+
+        this.shell = makeElement('div', {
+          className: 'dr-shell',
+          style: {
+            width: '100%',
+            minHeight: isEmbedded ? '65vh' : '100vh',
+            boxSizing: 'border-box',
+            display: 'flex',
+            justifyContent: 'center',
+            padding: isEmbedded ? '18px 16px 80px' : '76px 20px 140px',
+            transition: 'margin-left 0.25s cubic-bezier(0.2, 0.0, 0.2, 1), width 0.25s cubic-bezier(0.2, 0.0, 0.2, 1)'
+          }
+        });
+        this.articleContainer = makeElement('div', { className: 'dr-article-container', style: { width: '100%', maxWidth: '820px', position: 'relative' } });
+        this.shell.appendChild(this.articleContainer);
+        this.container.appendChild(this.shell);
+
+        this._safeAreaSync = (e) => {
+          const left = (window.innerWidth < 860) ? 0 : (e.detail?.left || 0);
+          if (isEmbedded) {
+            if (this.container) {
+              this.container.style.marginLeft = `${left}px`;
+              this.container.style.width = left > 0 ? `calc(100% - ${left}px)` : '100%';
+            }
+            if (this.navBar) { this.navBar.style.left = '0'; this.navBar.style.width = '100%'; }
+            if (this.progressTrack) { this.progressTrack.style.left = '0'; this.progressTrack.style.width = '100%'; }
+            if (this.shell) { this.shell.style.marginLeft = '0'; this.shell.style.width = '100%'; }
+            return;
+          }
+          if (this.navBar) { this.navBar.style.left = `${left}px`; this.navBar.style.width = left > 0 ? `calc(100% - ${left}px)` : '100%'; }
+          if (this.progressTrack) { this.progressTrack.style.left = `${left}px`; this.progressTrack.style.width = left > 0 ? `calc(100% - ${left}px)` : '100%'; }
+          if (this.shell) {
+            const rem = Math.max(0, left - parseFloat(this.container?.style?.marginLeft || '0'));
+            this.shell.style.marginLeft = `${rem}px`;
+            this.shell.style.width = rem > 0 ? `calc(100% - ${rem}px)` : '100%';
           }
         };
-        window.addEventListener('keydown', this._keyboardTourHandler);
-
-        const parsed = this._parseUrlRoute();
-        if (parsed.anchorId) {
-          setTimeout(() => this.highlightTarget(parsed.anchorId), 300);
-        }
+        window.addEventListener('layout-safe-area-change', this._safeAreaSync);
+        const initLeft = (window.innerWidth >= 860 && typeof SidePanel !== 'undefined' && SidePanel.getInstances()?.left?.isOpen) ? (SidePanel.getInstances().left.width || 280) : 0;
+        if (initLeft > 0) this._safeAreaSync({ detail: { left: initLeft } });
       }
-  _renderChrome() {
-      this.navPageButtons = {};
-      const resolveActiveSidePanel = () => {
-        return this.options.sidePanel || globalThis._portalInstance?.sidePanel || globalThis._economicsInstance?.sidePanel || globalThis._quoraToysAppInstance?.sidePanel ||
-          globalThis._cadPlanInstance?.sidePanel || globalThis._homeSetupInstance?.sidePanel || globalThis._opusInstance?.sidePanel ||
-          this.navSidePanel || null;
-      };
-
-      const leftNavChildren = [];
-      const spaCtx = globalThis._lunoSpaHostContext || null;
-      if (spaCtx && typeof spaCtx.onNavigateHome === 'function') {
-        leftNavChildren.push(makeElement('button', {
-          className: 'dr-nav-btn primary',
-          id: 'dr-btn-spa-portal-home',
-          style: { padding: '5px 12px', fontSize: '0.78rem', borderRadius: '20px' },
-          onclick: () => spaCtx.onNavigateHome()
-        }, '← Portal'));
-      }
-
-      const sidePanelBtn = makeElement('button', {
-        className: 'dr-nav-btn', id: 'dr-btn-sidepanel-toggle', title: 'Toggle Navigation & Chapter Outline Sidebar',
-        style: { padding: '5px 12px', fontSize: '0.78rem', fontWeight: '800', color: '#00f2fe', borderColor: 'rgba(0, 242, 254, 0.45)', background: 'rgba(0, 242, 254, 0.08)', borderRadius: '20px' },
-        onclick: () => {
-          const sp = resolveActiveSidePanel();
-          if (sp && typeof sp.toggle === 'function') sp.toggle(!sp.isOpen);
-          else this.toggleNavigationSidePanel();
-        }
-      }, '☰ Chapters');
-      leftNavChildren.push(sidePanelBtn);
-
-      leftNavChildren.push(makeElement('div', { className: 'dr-brand', onclick: () => this.switchPage(this.pages[0]?.id) }, [
-        makeElement('span', { style: { fontSize: '1.1rem' } }, this.brandIcon),
-        makeElement('span', { style: { letterSpacing: '0.04em' } }, this.brandTitle)
-      ]));
-
-      this.activeChapterBreadcrumb = makeElement('div', {
-        id: 'dr-active-chapter-breadcrumb',
-        style: { fontFamily: 'var(--dr-font-sans)', fontSize: '0.82rem', fontWeight: '700', color: 'var(--dr-text-subtle)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, padding: '0 8px', userSelect: 'none' }
-      }, this.pages.find(p => p.id === this.currentPageId)?.title || this.brandTitle);
-
-      const rightControls = [];
-      const dossierId = this.options.dossierId || this.brandTitle;
-
-      if (spaCtx && typeof spaCtx.onOpenComposed === 'function') {
-        this.composedNavBtn = makeElement('button', {
-          className: 'dr-nav-btn', id: 'dr-btn-view-composed',
-          style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.45)', background: 'rgba(16, 185, 129, 0.1)', borderRadius: '16px' },
-          onclick: () => spaCtx.onOpenComposed()
-        }, '🧩 Composed Page');
-        rightControls.push(this.composedNavBtn);
-      }
-
-      this.directivesNavBtn = makeElement('button', {
-        className: 'dr-nav-btn', id: 'dr-btn-comments-hub', title: 'Open Central Comments Hub (view, filter & combine comments)',
-        style: { padding: '5px 11px', fontSize: '0.76rem', fontWeight: '800', color: '#d2a8ff', borderColor: 'rgba(130, 87, 229, 0.55)', background: 'rgba(130, 87, 229, 0.14)', borderRadius: '16px' },
-        onclick: () => DocumentReader.openCommentsHub({ dossierId, reader: this })
-      }, '💬 Comments Hub');
-      rightControls.push(this.directivesNavBtn);
-
-      const visibleNow = DocumentReader.areInlineCommentsVisible();
-      this.toggleCommentsBtn = makeElement('button', {
-        className: 'dr-nav-btn', id: 'dr-btn-toggle-inline-comments', title: 'Show or Hide all inline comments in this document',
-        style: {
-          padding: '5px 10px', fontSize: '0.76rem', fontWeight: '800', borderRadius: '16px',
-          color: visibleNow ? '#10b981' : '#94a3b8',
-          borderColor: visibleNow ? 'rgba(16, 185, 129, 0.45)' : 'var(--dr-border)',
-          background: visibleNow ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255,255,255,0.03)'
-        },
-        onclick: () => {
-          const next = !DocumentReader.areInlineCommentsVisible();
-          DocumentReader.setInlineCommentsVisible(next);
-          this.toggleCommentsBtn.textContent = next ? '👁️ Comments: On' : '🙈 Comments: Off';
-          this.toggleCommentsBtn.style.color = next ? '#10b981' : '#94a3b8';
-          this.toggleCommentsBtn.style.borderColor = next ? 'rgba(16, 185, 129, 0.45)' : 'var(--dr-border)';
-          this._syncInlineCommentsForPage();
-        }
-      }, visibleNow ? '👁️ Comments: On' : '🙈 Comments: Off');
-      rightControls.push(this.toggleCommentsBtn);
-
-      if (this.documentEditor && typeof this.documentEditor.openRevisionManager === 'function') {
-        rightControls.push(makeElement('button', {
-          className: 'dr-nav-btn', id: 'dr-btn-revisions-manager', title: 'View & Compile In-Situ Text Revisions',
-          style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '700', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.45)', background: 'rgba(245, 158, 11, 0.08)', borderRadius: '16px' },
-          onclick: () => this.documentEditor.openRevisionManager(() => this.renderCurrentDocument(), dossierId)
-        }, '✏️ Revisions'));
-      }
-
-      if (typeof CadPlanAardvark !== 'undefined') {
-        rightControls.push(makeElement('button', {
-          className: 'dr-nav-btn', id: 'dr-btn-aardvark-toggle', title: 'Toggle Aardvark In-Situ Comment Picker',
-          style: { padding: '5px 10px', fontSize: '0.76rem', fontWeight: '700', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.08)', borderRadius: '16px' },
-          onclick: (e) => {
-            const aard = this.aardvark || globalThis._portalInstance?.aardvark || globalThis._quoraToysAppInstance?.aardvark || globalThis._cadPlanInstance?.aardvark ||
-              globalThis._economicsInstance?.aardvark || globalThis._homeSetupInstance?.aardvark || globalThis._opusInstance?.aardvark ||
-              (this._ownAardvark ||= (() => { const a = new CadPlanAardvark({ container: this.container, dossierId, documentReader: this }); a.init(); return a; })());
-            aard.toggle();
-            e.currentTarget.style.background = aard.isActive ? '#065f46' : 'rgba(16, 185, 129, 0.08)';
-          }
-        }, '🔍 Inspect'));
-      }
-
-      rightControls.push(makeElement('button', {
-        className: 'dr-nav-btn', id: 'dr-btn-export-markdown', title: 'Extract Complete Document as Markdown',
-        style: { padding: '5px 11px', fontSize: '0.76rem', fontWeight: '800', color: '#00f2fe', borderColor: 'rgba(0, 242, 254, 0.45)', background: 'rgba(0, 242, 254, 0.08)', borderRadius: '16px' },
-        onclick: () => this.showExportDialog()
-      }, '📤 Export MD'));
-
-      rightControls.push(makeElement('button', {
-        className: 'dr-nav-btn', title: 'Toggle Dark/Light Theme',
-        style: { padding: '5px 10px', fontSize: '0.8rem', borderRadius: '16px' },
-        onclick: () => this.toggleTheme()
-      }, '🌓'));
-
-      this.navBar = makeElement('nav', { className: 'dr-nav-bar' }, [
-        makeElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, leftNavChildren),
-        this.activeChapterBreadcrumb,
-        makeElement('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } }, rightControls)
-      ]);
-      document.body.appendChild(this.navBar);
-
-      if (typeof SensitiveContextGate !== 'undefined') SensitiveContextGate.syncToolbarButton(this);
-
-      this.progressTrack = makeElement('div', { className: 'dr-progress-track' });
-      this.progressBar = makeElement('div', { className: 'dr-progress-bar' });
-      this.progressTrack.appendChild(this.progressBar);
-      document.body.appendChild(this.progressTrack);
-
-      this._scrollHandler = () => {
-        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-        if (maxScroll > 0) this.progressBar.style.width = `${Math.min(100, Math.max(0, (window.scrollY / maxScroll) * 100))}%`;
-      };
-      window.addEventListener('scroll', this._scrollHandler, { passive: true });
-
-      this.shell = makeElement('div', {
-        className: 'dr-shell',
-        style: { width: '100%', minHeight: '100vh', boxSizing: 'border-box', display: 'flex', justifyContent: 'center', padding: '76px 20px 140px', transition: 'margin-left 0.25s cubic-bezier(0.2, 0.0, 0.2, 1), width 0.25s cubic-bezier(0.2, 0.0, 0.2, 1)' }
-      });
-      this.articleContainer = makeElement('div', { className: 'dr-article-container', style: { width: '100%', maxWidth: '820px', position: 'relative' } });
-      this.shell.appendChild(this.articleContainer);
-      this.container.appendChild(this.shell);
-
-      this._safeAreaSync = (e) => {
-        const left = (window.innerWidth < 860) ? 0 : (e.detail?.left || 0);
-        if (this.navBar) { this.navBar.style.left = `${left}px`; this.navBar.style.width = left > 0 ? `calc(100% - ${left}px)` : '100%'; }
-        if (this.progressTrack) { this.progressTrack.style.left = `${left}px`; this.progressTrack.style.width = left > 0 ? `calc(100% - ${left}px)` : '100%'; }
-        if (this.shell) {
-          const rem = Math.max(0, left - parseFloat(this.container?.style?.marginLeft || '0'));
-          this.shell.style.marginLeft = `${rem}px`;
-          this.shell.style.width = rem > 0 ? `calc(100% - ${rem}px)` : '100%';
-        }
-      };
-      window.addEventListener('layout-safe-area-change', this._safeAreaSync);
-      const initLeft = (window.innerWidth >= 860 && typeof SidePanel !== 'undefined' && SidePanel.getInstances()?.left?.isOpen) ? (SidePanel.getInstances().left.width || 280) : 0;
-      if (initLeft > 0) this._safeAreaSync({ detail: { left: initLeft } });
-    }
   getCurrentDoc() {
     const pageCfg = this.pages.find((p) => p.id === this.currentPageId) || this.pages[0];
     return pageCfg?.docClass ? pageCfg.docClass() : null;
@@ -975,41 +1018,43 @@ static ${blockId}() {
         KeyCommandHandler.setPaused(false);
       }
     }
+
   toggleTheme(targetTheme = null) {
-      const themes = ['dark', 'blueprint', 'phosphor'];
-      const cur = localStorage.getItem('dr_theme') || 'dark';
-      const next = targetTheme || themes[(themes.indexOf(cur) + 1) % themes.length];
+        const themes = ['dark', 'blueprint', 'phosphor'];
+        const cur = localStorage.getItem('dr_theme') || 'dark';
+        const next = targetTheme || themes[(themes.indexOf(cur) + 1) % themes.length];
 
-      localStorage.setItem('dr_theme', next);
+        localStorage.setItem('dr_theme', next);
 
-      document.body.classList.remove('theme-dark', 'theme-blueprint', 'theme-phosphor');
-      if (next === 'blueprint') {
-        document.body.classList.add('theme-blueprint');
-      } else if (next === 'phosphor') {
-        document.body.classList.add('theme-phosphor');
-      } else {
-        document.body.classList.add('theme-dark');
+        const themeHost = this.options.embedded ? (this.container || this.shell || document.body) : document.body;
+        themeHost.classList.remove('theme-dark', 'theme-blueprint', 'theme-phosphor');
+        if (next === 'blueprint') {
+          themeHost.classList.add('theme-blueprint');
+        } else if (next === 'phosphor') {
+          themeHost.classList.add('theme-phosphor');
+        } else {
+          themeHost.classList.add('theme-dark');
+        }
+
+        const btn = (this.navBar || document).querySelector('.dr-nav-btn[title*="Theme"]');
+        if (btn) {
+          if (next === 'blueprint') btn.textContent = '📐 Blueprint';
+          else if (next === 'phosphor') btn.textContent = '📟 Phosphor';
+          else btn.textContent = '🌒 Cyber';
+        }
+
+        if (typeof CadStudioDemoComponent !== 'undefined' && CadStudioDemoComponent._instances && typeof globalThis.THREE !== 'undefined') {
+          const bgHex = next === 'blueprint' ? 0x0f1c2e : (next === 'phosphor' ? 0x020a04 : 0x070a13);
+          CadStudioDemoComponent._instances.forEach(inst => {
+            if (inst.app?.threeDView?.scene) {
+              inst.app.threeDView.scene.background = new globalThis.THREE.Color(bgHex);
+            }
+            if (inst.app?.baseController?.accuDraw?.updateContrast) {
+              inst.app.baseController.accuDraw.updateContrast();
+            }
+          });
+        }
       }
-
-      const btn = document.querySelector('.dr-nav-btn[title*="Theme"]');
-      if (btn) {
-        if (next === 'blueprint') btn.textContent = '📐 Blueprint';
-        else if (next === 'phosphor') btn.textContent = '📟 Phosphor';
-        else btn.textContent = '🌒 Cyber';
-      }
-
-      if (typeof CadStudioDemoComponent !== 'undefined' && CadStudioDemoComponent._instances && typeof globalThis.THREE !== 'undefined') {
-        const bgHex = next === 'blueprint' ? 0x0f1c2e : (next === 'phosphor' ? 0x020a04 : 0x070a13);
-        CadStudioDemoComponent._instances.forEach(inst => {
-          if (inst.app?.threeDView?.scene) {
-            inst.app.threeDView.scene.background = new globalThis.THREE.Color(bgHex);
-          }
-          if (inst.app?.baseController?.accuDraw?.updateContrast) {
-            inst.app.baseController.accuDraw.updateContrast();
-          }
-        });
-      }
-    }
   copyAnchorLink(pageId, blockId, btn = null) {
     const url = `${window.location.origin}${window.location.pathname}#${pageId}/${blockId}`;
     navigator.clipboard.writeText(url).then(() => {
@@ -1255,29 +1300,39 @@ static ${blockId}() {
     }
 
   destroy() {
-      if (this._unsubNotes) { try { this._unsubNotes(); } catch (e) {} this._unsubNotes = null; }
-      if (this._unsubComments) { try { this._unsubComments(); } catch (e) {} this._unsubComments = null; }
-      if (this._unsubPartial) { try { this._unsubPartial(); } catch (e) {} this._unsubPartial = null; }
-      if (this._scrollHandler) window.removeEventListener('scroll', this._scrollHandler);
-      if (this._safeAreaSync) window.removeEventListener('layout-safe-area-change', this._safeAreaSync);
-      if (this._keyboardTourHandler) window.removeEventListener('keydown', this._keyboardTourHandler);
-      if (this._routeHandler) {
-        window.removeEventListener('hashchange', this._routeHandler);
-        window.removeEventListener('popstate', this._routeHandler);
+        if (this._unsubNotes) { try { this._unsubNotes(); } catch (e) {} this._unsubNotes = null; }
+        if (this._unsubComments) { try { this._unsubComments(); } catch (e) {} this._unsubComments = null; }
+        if (this._unsubPartial) { try { this._unsubPartial(); } catch (e) {} this._unsubPartial = null; }
+        if (this._sectionObserver) { try { this._sectionObserver.disconnect(); } catch (e) {} this._sectionObserver = null; }
+        if (typeof UniversalCommentsOverlay !== 'undefined' && this.articleContainer) {
+          try { UniversalCommentsOverlay.detach(this.articleContainer); } catch (e) {}
+        }
+        if (this._scrollHandler) window.removeEventListener('scroll', this._scrollHandler);
+        if (this._safeAreaSync) window.removeEventListener('layout-safe-area-change', this._safeAreaSync);
+        if (this._keyboardTourHandler) window.removeEventListener('keydown', this._keyboardTourHandler);
+        if (this._routeHandler) {
+          window.removeEventListener('hashchange', this._routeHandler);
+          window.removeEventListener('popstate', this._routeHandler);
+        }
+        const dock = document.getElementById('dr-notes-nav-dock');
+        if (dock) dock.remove();
+        if (this._ownAardvark) { try { this._ownAardvark.destroy(); } catch (e) {} this._ownAardvark = null; }
+        if (this.navBar) this.navBar.remove();
+        if (this.progressTrack) this.progressTrack.remove();
+        if (this.options.embedded && this.shell) this.shell.remove();
+        if (this.options.embedded && this.container) {
+          this.container.style.marginLeft = '';
+          this.container.style.width = '';
+          this.container.classList.remove('theme-dark', 'theme-blueprint', 'theme-phosphor');
+        }
+        if (this.navSidePanel && typeof this.navSidePanel.destroy === 'function') {
+          this.navSidePanel.destroy();
+        }
+        if (this.assistantDialog && typeof this.assistantDialog.close === 'function') {
+          this.assistantDialog.close();
+        }
+        if (globalThis._activeDocumentReader === this) globalThis._activeDocumentReader = null;
       }
-      const dock = document.getElementById('dr-notes-nav-dock');
-      if (dock) dock.remove();
-      if (this._ownAardvark) { try { this._ownAardvark.destroy(); } catch (e) {} this._ownAardvark = null; }
-      if (this.navBar) this.navBar.remove();
-      if (this.progressTrack) this.progressTrack.remove();
-      if (this.navSidePanel && typeof this.navSidePanel.destroy === 'function') {
-        this.navSidePanel.destroy();
-      }
-      if (this.assistantDialog && typeof this.assistantDialog.close === 'function') {
-        this.assistantDialog.close();
-      }
-      if (globalThis._activeDocumentReader === this) globalThis._activeDocumentReader = null;
-    }
   _initNavigationSidePanel() {
       if (this.navSidePanel || typeof SidePanel === 'undefined') return this.navSidePanel;
       this.navSidePanel = new SidePanel('left', 300, null);
@@ -3504,300 +3559,350 @@ static ${blockId}() {
     }
 
   static async openCommentsHub(options = {}) {
-        if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.ensureCommentsLoaded === 'function') {
-          await LunoLoader.ensureCommentsLoaded();
-        }
-
-        const defaultDossier = options.dossierId || globalThis._activeDocumentReader?.options?.dossierId || null;
-        const state = {
-          scope: defaultDossier ? 'current' : 'all',
-          statusFilter: 'active',
-          query: '',
-          promptMode: 'standard',
-          selectedIds: new Set()
-        };
-
-        const wrap = makeElement('div', {
-          style: {
-            display: 'flex', flexDirection: 'column', gap: '12px', height: '100%',
-            color: '#f8fafc', fontFamily: 'var(--dr-font-sans, system-ui, sans-serif)'
-          }
-        });
-
-        const listCol = makeElement('div', {
-          style: {
-            flex: '1 1 320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px',
-            paddingRight: '4px', maxHeight: '380px'
-          }
-        });
-
-        const previewArea = makeElement('textarea', {
-          spellcheck: 'false',
-          style: {
-            flex: '1', minHeight: '220px', width: '100%', background: '#050811', color: '#e2e8f0',
-            border: '1px solid #1e293b', borderRadius: '8px', padding: '10px 12px',
-            fontFamily: 'ui-monospace, monospace', fontSize: '11.5px', lineHeight: '1.5',
-            resize: 'vertical', outline: 'none', boxSizing: 'border-box'
-          }
-        });
-
-        let allThreads = [];
-        const buildCombinedPrompt = () => {
-          const picked = allThreads.filter(t => state.selectedIds.has(t.threadId));
-          if (picked.length === 0) {
-            previewArea.value = '// Check one or more comment threads on the left to combine them into a prompt.';
-            return;
+          if (typeof LunoLoader !== 'undefined' && typeof LunoLoader.ensureCommentsLoaded === 'function') {
+            await LunoLoader.ensureCommentsLoaded();
           }
 
-          if (state.promptMode === 'standard') {
-            const lines = [
-              '# Combined Document Comments & Questions',
-              `Generated: ${new Date().toISOString()}`,
-              '',
-              'Below are selected comments and their exact document excerpts for review and discussion:',
-              ''
-            ];
-            picked.forEach((t, idx) => {
-              lines.push(`## ${idx + 1}. [${t.dossierId}] ${t.pageId} → ${t.blockId}`);
-              if (t.blockPreview) lines.push(`> **Document Context:** ${t.blockPreview.replace(/\n+/g, ' ').trim()}`);
-              lines.push('');
-              t.comments.forEach(c => {
-                const indent = '  '.repeat(c.depth || 0);
-                lines.push(`${indent}- **${c.authorName}:** ${c.text}`);
-              });
-              lines.push('');
-            });
-            previewArea.value = lines.join('\n').trim();
-          } else {
-            const lines = [
-              '# 🎯 LUNO LIVING COMMENTS DIRECTIVE BUNDLE',
-              `Selected Threads: ${picked.length}`,
-              'Apply the selected comments directly to the matching files/methods:',
-              ''
-            ];
-            picked.forEach((t, idx) => {
-              lines.push(`## ${idx + 1}. [${t.dossierId}] Page: \`${t.pageId}\` • Target: \`${t.blockId}\``);
-              if (t.xpath) lines.push(`- **XPath:** \`${t.xpath}\``);
-              if (t.blockPreview) lines.push(`> ${t.blockPreview.replace(/\n+/g, ' ').trim()}`);
-              t.comments.forEach(c => {
-                lines.push(`- **Comment (${c.authorName}):** ${c.text}`);
-              });
-              lines.push('');
-            });
-            previewArea.value = lines.join('\n').trim();
-          }
-        };
+          const defaultDossier = options.dossierId || globalThis._activeDocumentReader?.options?.dossierId || null;
+          const state = {
+            scope: defaultDossier ? 'current' : 'all',
+            statusFilter: 'active',
+            query: '',
+            promptMode: 'luno',
+            selectedIds: new Set()
+          };
 
-        const loadAndRender = async () => {
-          if (typeof MockServerAPI === 'undefined') return;
-          const filter = state.scope === 'current' && defaultDossier ? defaultDossier : null;
-          allThreads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(filter);
-
-          const visible = allThreads.filter(t => {
-            if (state.statusFilter !== 'all' && t.status !== state.statusFilter) return false;
-            if (!state.query) return true;
-            const hay = `${t.dossierId} ${t.pageId} ${t.blockId} ${t.blockPreview} ${t.comments.map(c => c.text).join(' ')}`.toLowerCase();
-            return hay.includes(state.query);
-          });
-
-          if (state.selectedIds.size === 0 && visible.length > 0) {
-            visible.forEach(t => { if (t.status !== 'resolved') state.selectedIds.add(t.threadId); });
-          }
-
-          listCol.innerHTML = '';
-          if (visible.length === 0) {
-            listCol.appendChild(makeElement('div', {
-              style: { padding: '24px', textAlign: 'center', color: '#64748b', fontStyle: 'italic', fontSize: '12px' }
-            }, 'No matching comments found. Hover any heading, image, or paragraph and click "💬" to start a thread.'));
-            buildCombinedPrompt();
-            return;
-          }
-
-          visible.forEach(t => {
-            const isChecked = state.selectedIds.has(t.threadId);
-            const isRes = t.status === 'resolved';
-            const chk = makeElement('input', {
-              type: 'checkbox',
-              checked: isChecked,
-              style: { accentColor: '#00f2fe', cursor: 'pointer', marginTop: '3px' },
-              onchange: () => {
-                if (chk.checked) state.selectedIds.add(t.threadId);
-                else state.selectedIds.delete(t.threadId);
-                buildCombinedPrompt();
-              }
-            });
-
-            const firstTxt = t.comments[0]?.text || '';
-            const card = makeElement('div', {
-              style: {
-                background: isChecked ? 'rgba(0, 242, 254, 0.06)' : 'rgba(255,255,255,0.02)',
-                border: `1px solid ${isChecked ? 'rgba(0, 242, 254, 0.45)' : '#1e293b'}`,
-                borderLeft: `4px solid ${isRes ? '#64748b' : '#00f2fe'}`,
-                borderRadius: '8px', padding: '10px 12px', display: 'flex', gap: '10px', alignItems: 'flex-start'
-              }
-            }, [
-              chk,
-              makeElement('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } }, [
-                makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } }, [
-                  makeElement('strong', { style: { fontSize: '11px', color: '#00f2fe', fontFamily: 'monospace' } }, `[${t.dossierId}] ${t.pageId} / ${t.blockId}`),
-                  makeElement('span', { style: { fontSize: '10px', color: isRes ? '#10b981' : '#94a3b8' } }, `${t.commentCount} msg • ${isRes ? 'Resolved' : 'Active'}`)
-                ]),
-                t.blockPreview ? makeElement('div', { style: { fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, `"${t.blockPreview}"`) : null,
-                makeElement('div', { style: { fontSize: '12px', color: '#e2e8f0', lineHeight: '1.45' } }, firstTxt),
-                makeElement('div', { style: { display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' } }, [
-                  makeElement('button', {
-                    className: 'dr-nav-btn',
-                    style: { padding: '2px 8px', fontSize: '10px', color: '#38bdf8' },
-                    onclick: async () => {
-                      const activeReader = options.reader || globalThis._activeDocumentReader;
-                      const portalInst = globalThis._portalInstance || null;
-                      if (activeReader && (!defaultDossier || t.dossierId === defaultDossier)) {
-                        if (activeReader.currentPageId !== t.pageId) activeReader.switchPage(t.pageId);
-                        setTimeout(() => activeReader.highlightTarget(t.blockId, t.xpath), 200);
-                        dlg.close();
-                      } else if (portalInst) {
-                        dlg.close();
-                        if (t.dossierId === 'Portal' && t.pageId === 'frontpage') {
-                          await portalInst.goToFrontPage(true);
-                          setTimeout(() => {
-                            const target = document.querySelector(`[data-uco-id="${t.blockId}"], [data-block-id="${t.blockId}"]`);
-                            target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                          }, 220);
-                        } else if (t.dossierId === 'Portal') {
-                          await portalInst.openInDocumentReader(t.pageId, true);
-                          setTimeout(() => portalInst.reader?.highlightTarget(t.blockId, t.xpath), 260);
-                        } else {
-                          await portalInst.openProjectInPlace(t.dossierId, t.pageId, t.blockId, true);
-                        }
-                      } else {
-                        window.open(`../${t.dossierId}/index.html#${t.pageId}/${t.blockId}`, '_blank');
-                      }
-                    }
-                  }, '↗ Jump'),
-                  makeElement('button', {
-                    className: 'dr-nav-btn',
-                    style: { padding: '2px 8px', fontSize: '10px', color: isRes ? '#f59e0b' : '#10b981' },
-                    onclick: async () => {
-                      await MockServerAPI.getSharedInstance().setThreadStatus(t.threadId, isRes ? 'active' : 'resolved');
-                      await loadAndRender();
-                    }
-                  }, isRes ? '↺ Reopen' : '✓ Resolve')
-                ])
-              ])
-            ]);
-            listCol.appendChild(card);
-          });
-
-          buildCombinedPrompt();
-        };
-
-        const searchInput = makeElement('input', {
-          type: 'text',
-          placeholder: '🔍 Search comments or block text...',
-          style: {
-            flex: '1 1 200px', background: '#050811', color: '#00f2fe',
-            border: '1px solid #30363d', borderRadius: '6px', padding: '5px 10px', fontSize: '11.5px', outline: 'none'
-          },
-          oninput: (e) => { state.query = e.target.value.toLowerCase().trim(); loadAndRender(); }
-        });
-
-        const scopeSelect = makeElement('select', {
-          style: { background: '#0b111e', color: '#f8fafc', border: '1px solid #30363d', borderRadius: '6px', padding: '5px 8px', fontSize: '11px' },
-          onchange: (e) => { state.scope = e.target.value; state.selectedIds.clear(); loadAndRender(); }
-        }, [
-          defaultDossier ? makeElement('option', { value: 'current', selected: true }, `This Document (${defaultDossier})`) : null,
-          makeElement('option', { value: 'all', selected: !defaultDossier }, 'All Documents')
-        ].filter(Boolean));
-
-        const statusSelect = makeElement('select', {
-          style: { background: '#0b111e', color: '#f8fafc', border: '1px solid #30363d', borderRadius: '6px', padding: '5px 8px', fontSize: '11px' },
-          onchange: (e) => { state.statusFilter = e.target.value; loadAndRender(); }
-        }, [
-          makeElement('option', { value: 'active', selected: true }, 'Active Only'),
-          makeElement('option', { value: 'resolved' }, 'Resolved'),
-          makeElement('option', { value: 'all' }, 'All Statuses')
-        ]);
-
-        const filterRow = makeElement('div', {
-          style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #1e293b' }
-        }, [
-          searchInput, scopeSelect, statusSelect,
-          makeElement('button', {
-            className: 'dr-nav-btn',
-            style: { padding: '4px 10px', fontSize: '10.5px' },
-            onclick: () => { allThreads.forEach(t => state.selectedIds.add(t.threadId)); loadAndRender(); }
-          }, '☑ Select All'),
-          makeElement('button', {
-            className: 'dr-nav-btn',
-            style: { padding: '4px 10px', fontSize: '10.5px' },
-            onclick: () => { state.selectedIds.clear(); loadAndRender(); }
-          }, '☐ Clear'),
-          makeElement('button', {
-            className: 'dr-nav-btn',
-            style: { padding: '4px 10px', fontSize: '10.5px', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)' },
-            onclick: async () => {
-              const ids = Array.from(state.selectedIds);
-              if (!ids.length) return;
-              for (const id of ids) {
-                await MockServerAPI.getSharedInstance().setThreadStatus(id, 'resolved');
-              }
-              state.selectedIds.clear();
-              await loadAndRender();
+          const wrap = makeElement('div', {
+            style: {
+              display: 'flex', flexDirection: 'column', gap: '12px', height: '100%',
+              color: '#f8fafc', fontFamily: 'var(--dr-font-sans, system-ui, sans-serif)'
             }
-          }, '🧹 Resolve Selected')
-        ]);
+          });
 
-        const modeBtnStd = makeElement('button', {
-          className: 'dr-tab-btn active',
-          onclick: () => { state.promptMode = 'standard'; modeBtnStd.classList.add('active'); modeBtnLuno.classList.remove('active'); buildCombinedPrompt(); }
-        }, '🧠 Standard LLM Prompt');
+          const listCol = makeElement('div', {
+            style: {
+              flex: '1 1 320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px',
+              paddingRight: '4px', maxHeight: '380px'
+            }
+          });
 
-        const modeBtnLuno = makeElement('button', {
-          className: 'dr-tab-btn',
-          onclick: () => { state.promptMode = 'luno'; modeBtnLuno.classList.add('active'); modeBtnStd.classList.remove('active'); buildCombinedPrompt(); }
-        }, '🌙 Luno Dev Prompt');
+          const previewArea = makeElement('textarea', {
+            spellcheck: 'false',
+            style: {
+              flex: '1', minHeight: '220px', width: '100%', background: '#050811', color: '#e2e8f0',
+              border: '1px solid #1e293b', borderRadius: '8px', padding: '10px 12px',
+              fontFamily: 'ui-monospace, monospace', fontSize: '11.5px', lineHeight: '1.5',
+              resize: 'vertical', outline: 'none', boxSizing: 'border-box'
+            }
+          });
 
-        const rightCol = makeElement('div', {
-          style: { flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: '8px' }
-        }, [
-          makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' } }, [
-            makeElement('div', { style: { display: 'flex', gap: '4px' } }, [modeBtnStd, modeBtnLuno]),
-            makeElement('div', { style: { display: 'flex', gap: '6px' } }, [
-              makeElement('button', {
-                className: 'dr-nav-btn primary',
-                style: { padding: '5px 12px', fontSize: '11px', fontWeight: 'bold' },
-                onclick: (e) => {
-                  const btn = e.currentTarget;
-                  navigator.clipboard?.writeText(previewArea.value).then(() => {
-                    btn.textContent = '✓ Copied!';
-                    setTimeout(() => { btn.textContent = '📋 Copy Combined'; }, 1600);
-                  });
+          let allThreads = [];
+          const buildCombinedPrompt = () => {
+            const picked = allThreads.filter(t => state.selectedIds.has(t.threadId));
+            if (picked.length === 0) {
+              previewArea.value = '// Check one or more comment threads on the left to combine them into a prompt.';
+              return;
+            }
+
+            if (state.promptMode === 'standard') {
+              const lines = [
+                '# Combined Document Comments & Questions',
+                `Generated: ${new Date().toISOString()}`,
+                '',
+                'Below are selected comments and their exact document excerpts for review and discussion:',
+                ''
+              ];
+              picked.forEach((t, idx) => {
+                lines.push(`## ${idx + 1}. [${t.dossierId}] ${t.pageId} → ${t.blockId} (threadId: \`${t.threadId}\`)`);
+                if (t.blockPreview) lines.push(`> **Document Context:** ${t.blockPreview.replace(/\n+/g, ' ').trim()}`);
+                lines.push('');
+                t.comments.forEach(c => {
+                  const indent = '  '.repeat(c.depth || 0);
+                  lines.push(`${indent}- **${c.authorName}** (\`commentId: ${c.id}\`): ${c.text}`);
+                });
+                lines.push('');
+              });
+              previewArea.value = lines.join('\n').trim();
+            } else {
+              const lines = [
+                '# 🎯 LUNO LIVING COMMENTS DIRECTIVE BUNDLE',
+                `Selected Threads: ${picked.length}`,
+                'Integrate the relevant comments below directly into the matching documentation/source files.',
+                'For ONLY the comments you actually address/integrate, emit `<!-- DELETE_COMMENTS: commentId1, commentId2 -->` (and/or `<!-- RESOLVE_THREADS: threadId1 -->`) inside your html response block so Luno deletes them automatically; leave any unaddressed comments untouched.',
+                ''
+              ];
+              picked.forEach((t, idx) => {
+                lines.push(`## ${idx + 1}. [${t.dossierId}] Page: \`${t.pageId}\` • Target: \`${t.blockId}\` • Thread: \`${t.threadId}\``);
+                if (t.xpath) lines.push(`- **XPath:** \`${t.xpath}\``);
+                if (t.blockPreview) lines.push(`> ${t.blockPreview.replace(/\n+/g, ' ').trim()}`);
+                t.comments.forEach(c => {
+                  const indent = '  '.repeat(c.depth || 0);
+                  lines.push(`${indent}- **Comment (${c.authorName})** \`[commentId: ${c.id} | threadId: ${t.threadId}]\`: ${c.text}`);
+                });
+                lines.push('');
+              });
+              previewArea.value = lines.join('\n').trim();
+            }
+          };
+
+          const loadAndRender = async () => {
+            if (typeof MockServerAPI === 'undefined') return;
+            const filter = state.scope === 'current' && defaultDossier ? defaultDossier : null;
+            allThreads = await MockServerAPI.getSharedInstance().getAllThreadsSummary(filter);
+
+            const visible = allThreads.filter(t => {
+              if (state.statusFilter !== 'all' && t.status !== state.statusFilter) return false;
+              if (!state.query) return true;
+              const hay = `${t.dossierId} ${t.pageId} ${t.blockId} ${t.blockPreview} ${t.comments.map(c => c.text).join(' ')}`.toLowerCase();
+              return hay.includes(state.query);
+            });
+
+            if (state.selectedIds.size === 0 && visible.length > 0) {
+              visible.forEach(t => { if (t.status !== 'resolved') state.selectedIds.add(t.threadId); });
+            }
+
+            listCol.innerHTML = '';
+            if (visible.length === 0) {
+              listCol.appendChild(makeElement('div', {
+                style: { padding: '24px', textAlign: 'center', color: '#64748b', fontStyle: 'italic', fontSize: '12px' }
+              }, 'No matching comments found. Hover any heading, image, or paragraph and click "💬" to start a thread.'));
+              buildCombinedPrompt();
+              return;
+            }
+
+            visible.forEach(t => {
+              const isChecked = state.selectedIds.has(t.threadId);
+              const isRes = t.status === 'resolved';
+              const chk = makeElement('input', {
+                type: 'checkbox',
+                checked: isChecked,
+                style: { accentColor: '#00f2fe', cursor: 'pointer', marginTop: '3px' },
+                onchange: () => {
+                  if (chk.checked) state.selectedIds.add(t.threadId);
+                  else state.selectedIds.delete(t.threadId);
+                  buildCombinedPrompt();
                 }
-              }, '📋 Copy Combined')
-            ])
-          ]),
-          previewArea
-        ]);
+              });
 
-        const splitGrid = makeElement('div', {
-          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '14px', flex: 1, minHeight: 0 }
-        }, [listCol, rightCol]);
+              const firstTxt = t.comments[0]?.text || '';
+              const card = makeElement('div', {
+                style: {
+                  background: isChecked ? 'rgba(0, 242, 254, 0.06)' : 'rgba(255,255,255,0.02)',
+                  border: `1px solid ${isChecked ? 'rgba(0, 242, 254, 0.45)' : '#1e293b'}`,
+                  borderLeft: `4px solid ${isRes ? '#64748b' : '#00f2fe'}`,
+                  borderRadius: '8px', padding: '10px 12px', display: 'flex', gap: '10px', alignItems: 'flex-start'
+                }
+              }, [
+                chk,
+                makeElement('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } }, [
+                  makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } }, [
+                    makeElement('strong', { style: { fontSize: '11px', color: '#00f2fe', fontFamily: 'monospace' } }, `[${t.dossierId}] ${t.pageId} / ${t.blockId}`),
+                    makeElement('span', { style: { fontSize: '10px', color: isRes ? '#10b981' : '#94a3b8' } }, `${t.commentCount} msg • ${isRes ? 'Resolved' : 'Active'}`)
+                  ]),
+                  t.blockPreview ? makeElement('div', { style: { fontSize: '10.5px', color: '#64748b', fontStyle: 'italic', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, `"${t.blockPreview}"`) : null,
+                  makeElement('div', { style: { fontSize: '12px', color: '#e2e8f0', lineHeight: '1.45' } }, firstTxt),
+                  makeElement('div', { style: { display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' } }, [
+                    makeElement('button', {
+                      className: 'dr-nav-btn',
+                      style: { padding: '2px 8px', fontSize: '10px', color: '#38bdf8' },
+                      onclick: async () => {
+                        const activeReader = options.reader || globalThis._activeDocumentReader;
+                        const portalInst = globalThis._portalInstance || null;
+                        if (activeReader && (!defaultDossier || t.dossierId === defaultDossier)) {
+                          if (activeReader.currentPageId !== t.pageId) activeReader.switchPage(t.pageId);
+                          setTimeout(() => activeReader.highlightTarget(t.blockId, t.xpath), 200);
+                          dlg.close();
+                        } else if (portalInst) {
+                          dlg.close();
+                          if (t.dossierId === 'Portal' && t.pageId === 'frontpage') {
+                            await portalInst.goToFrontPage(true);
+                            setTimeout(() => {
+                              const target = document.querySelector(`[data-uco-id="${t.blockId}"], [data-block-id="${t.blockId}"]`);
+                              target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }, 220);
+                          } else if (t.dossierId === 'Portal') {
+                            await portalInst.openInDocumentReader(t.pageId, true);
+                            setTimeout(() => portalInst.reader?.highlightTarget(t.blockId, t.xpath), 260);
+                          } else {
+                            await portalInst.openProjectInPlace(t.dossierId, t.pageId, t.blockId, true);
+                          }
+                        } else {
+                          window.open(`../${t.dossierId}/index.html#${t.pageId}/${t.blockId}`, '_blank');
+                        }
+                      }
+                    }, '↗ Jump'),
+                    makeElement('button', {
+                      className: 'dr-nav-btn',
+                      style: { padding: '2px 8px', fontSize: '10px', color: isRes ? '#f59e0b' : '#10b981' },
+                      onclick: async () => {
+                        await MockServerAPI.getSharedInstance().setThreadStatus(t.threadId, isRes ? 'active' : 'resolved');
+                        await loadAndRender();
+                      }
+                    }, isRes ? '↺ Reopen' : '✓ Resolve'),
+                    makeElement('button', {
+                      className: 'dr-nav-btn',
+                      style: { padding: '2px 8px', fontSize: '10px', color: '#ff7b72', borderColor: 'rgba(248,81,73,0.4)' },
+                      title: 'Delete all comments in this thread',
+                      onclick: async () => {
+                        const api = MockServerAPI.getSharedInstance();
+                        for (const c of (t.comments || []).slice().reverse()) {
+                          await api.deleteComment(c.id, null, t.threadId);
+                        }
+                        state.selectedIds.delete(t.threadId);
+                        await loadAndRender();
+                      }
+                    }, '🗑️ Delete')
+                  ])
+                ])
+              ]);
+              listCol.appendChild(card);
+            });
 
-        wrap.append(filterRow, splitGrid);
+            buildCombinedPrompt();
+          };
 
-        const dlgW = Math.min(920, window.innerWidth - 20);
-        const dlgH = Math.min(600, window.innerHeight - 36);
-        const dlg = UITools.makeDialog({
-          title: '💬 Central Comments Hub — Browse, Resolve & Combine',
-          size: [dlgW, dlgH],
-          position: [Math.max(10, Math.floor((window.innerWidth - dlgW) / 2)), Math.max(18, Math.floor((window.innerHeight - dlgH) / 2))],
-          contentElement: wrap,
-          appendTo: document.body
-        });
+          const searchInput = makeElement('input', {
+            type: 'text',
+            placeholder: '🔍 Search comments or block text...',
+            style: {
+              flex: '1 1 200px', background: '#050811', color: '#00f2fe',
+              border: '1px solid #30363d', borderRadius: '6px', padding: '5px 10px', fontSize: '11.5px', outline: 'none'
+            },
+            oninput: (e) => { state.query = e.target.value.toLowerCase().trim(); loadAndRender(); }
+          });
 
-        await loadAndRender();
-        return dlg;
-      }
+          const scopeSelect = makeElement('select', {
+            style: { background: '#0b111e', color: '#f8fafc', border: '1px solid #30363d', borderRadius: '6px', padding: '5px 8px', fontSize: '11px' },
+            onchange: (e) => { state.scope = e.target.value; state.selectedIds.clear(); loadAndRender(); }
+          }, [
+            defaultDossier ? makeElement('option', { value: 'current', selected: true }, `This Document (${defaultDossier})`) : null,
+            makeElement('option', { value: 'all', selected: !defaultDossier }, 'All Documents')
+          ].filter(Boolean));
+
+          const statusSelect = makeElement('select', {
+            style: { background: '#0b111e', color: '#f8fafc', border: '1px solid #30363d', borderRadius: '6px', padding: '5px 8px', fontSize: '11px' },
+            onchange: (e) => { state.statusFilter = e.target.value; loadAndRender(); }
+          }, [
+            makeElement('option', { value: 'active', selected: true }, 'Active Only'),
+            makeElement('option', { value: 'resolved' }, 'Resolved'),
+            makeElement('option', { value: 'all' }, 'All Statuses')
+          ]);
+
+          const filterRow = makeElement('div', {
+            style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingBottom: '8px', borderBottom: '1px solid #1e293b' }
+          }, [
+            searchInput, scopeSelect, statusSelect,
+            makeElement('button', {
+              className: 'dr-nav-btn',
+              style: { padding: '4px 10px', fontSize: '10.5px' },
+              onclick: () => { allThreads.forEach(t => state.selectedIds.add(t.threadId)); loadAndRender(); }
+            }, '☑ Select All'),
+            makeElement('button', {
+              className: 'dr-nav-btn',
+              style: { padding: '4px 10px', fontSize: '10.5px' },
+              onclick: () => { state.selectedIds.clear(); loadAndRender(); }
+            }, '☐ Clear'),
+            makeElement('button', {
+              className: 'dr-nav-btn',
+              style: { padding: '4px 10px', fontSize: '10.5px', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)' },
+              onclick: async () => {
+                const ids = Array.from(state.selectedIds);
+                if (!ids.length) return;
+                for (const id of ids) {
+                  await MockServerAPI.getSharedInstance().setThreadStatus(id, 'resolved');
+                }
+                state.selectedIds.clear();
+                await loadAndRender();
+              }
+            }, '🧹 Resolve Selected')
+          ]);
+
+          const modeBtnStd = makeElement('button', {
+            className: 'dr-tab-btn',
+            onclick: () => { state.promptMode = 'standard'; modeBtnStd.classList.add('active'); modeBtnLuno.classList.remove('active'); buildCombinedPrompt(); }
+          }, '🧠 Standard LLM Prompt');
+
+          const modeBtnLuno = makeElement('button', {
+            className: 'dr-tab-btn active',
+            onclick: () => { state.promptMode = 'luno'; modeBtnLuno.classList.add('active'); modeBtnStd.classList.remove('active'); buildCombinedPrompt(); }
+          }, '🌙 Luno Dev Prompt');
+
+          const sendToOutbox = (btn) => {
+            const text = (previewArea.value || '').trim();
+            if (!text || text.startsWith('// Check one or more')) return;
+            const count = state.selectedIds.size;
+            const title = `💬 Comments (${count} thread${count === 1 ? '' : 's'}): ${defaultDossier || 'Docs'}`;
+            let sent = false;
+            if (typeof globalThis.OutboxQueue !== 'undefined' && typeof globalThis.OutboxQueue.addBundle === 'function') {
+              globalThis.OutboxQueue.addBundle(title, text, { priority: 'high', type: 'directives' });
+              sent = true;
+            } else {
+              try {
+                if (window.parent && window.parent !== window) {
+                  window.parent.postMessage({ type: 'LUNO_ADD_OUTBOX_BUNDLE', title, payload: text, priority: 'high' }, '*');
+                  sent = true;
+                } else if (window.opener) {
+                  window.opener.postMessage({ type: 'LUNO_ADD_OUTBOX_BUNDLE', title, payload: text, priority: 'high' }, '*');
+                  sent = true;
+                }
+              } catch (e) {}
+            }
+            if (sent) {
+              btn.textContent = '✓ Sent to Outbox!';
+              setTimeout(() => { btn.textContent = '📤 Send to Outbox'; }, 1800);
+            } else {
+              navigator.clipboard?.writeText(text);
+              btn.textContent = '📋 Copied (No Outbox)';
+              setTimeout(() => { btn.textContent = '📤 Send to Outbox'; }, 1800);
+            }
+          };
+
+          const rightCol = makeElement('div', {
+            style: { flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: '8px' }
+          }, [
+            makeElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' } }, [
+              makeElement('div', { style: { display: 'flex', gap: '4px' } }, [modeBtnLuno, modeBtnStd]),
+              makeElement('div', { style: { display: 'flex', gap: '6px' } }, [
+                makeElement('button', {
+                  className: 'dr-nav-btn primary',
+                  style: { padding: '5px 12px', fontSize: '11px', fontWeight: 'bold', background: '#8257e5', borderColor: '#a371f7', color: '#fff' },
+                  onclick: (e) => sendToOutbox(e.currentTarget)
+                }, '📤 Send to Outbox'),
+                makeElement('button', {
+                  className: 'dr-nav-btn',
+                  style: { padding: '5px 12px', fontSize: '11px', fontWeight: 'bold' },
+                  onclick: (e) => {
+                    const btn = e.currentTarget;
+                    navigator.clipboard?.writeText(previewArea.value).then(() => {
+                      btn.textContent = '✓ Copied!';
+                      setTimeout(() => { btn.textContent = '📋 Copy'; }, 1600);
+                    });
+                  }
+                }, '📋 Copy')
+              ])
+            ]),
+            previewArea
+          ]);
+
+          const splitGrid = makeElement('div', {
+            style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '14px', flex: 1, minHeight: 0 }
+          }, [listCol, rightCol]);
+
+          wrap.append(filterRow, splitGrid);
+
+          const dlgW = Math.min(920, window.innerWidth - 20);
+          const dlgH = Math.min(600, window.innerHeight - 36);
+          const dlg = UITools.makeDialog({
+            title: '💬 Central Comments Hub — Browse, Send to Outbox & Resolve',
+            size: [dlgW, dlgH],
+            position: [Math.max(10, Math.floor((window.innerWidth - dlgW) / 2)), Math.max(18, Math.floor((window.innerHeight - dlgH) / 2))],
+            contentElement: wrap,
+            appendTo: document.body
+          });
+
+          await loadAndRender();
+          return dlg;
+        }
   _syncPartialPills() {
       if (typeof PartialDocumentEngine === 'undefined') return;
       const dossierId = this.options.dossierId || this.brandTitle;

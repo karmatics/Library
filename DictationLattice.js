@@ -785,8 +785,9 @@ class DictationLattice {
       span.styles = span.styles || {};
       const st = { ...(span.styles[idx] || {}) };
       for (const k of Object.keys(patch || {})) {
-        if (!patch[k]) delete st[k];
-        else st[k] = patch[k];
+        const v = patch[k];
+        if (v === null || v === undefined || (v === false && k !== 'cap')) delete st[k];
+        else st[k] = v;
       }
       if (Object.keys(st).length) span.styles[idx] = st;
       else delete span.styles[idx];
@@ -794,7 +795,6 @@ class DictationLattice {
       this._emit('style', spanId);
       return true;
     }
-
   styleFor(spanId, idx) {
       const s = this.spans.get(spanId);
       return (s && s.styles && s.styles[idx]) || null;

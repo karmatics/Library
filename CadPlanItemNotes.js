@@ -220,244 +220,261 @@ class CadPlanItemNotes {
   }
 
   static async buildNotesDirectivePrompt(docReader = null) {
-          const reader = docReader || globalThis._activeDocumentReader || null;
-          const dossierId = this._resolveDossierId(reader?.options?.dossierId, reader);
-          const all = await this.getAllNotes(dossierId);
-          const active = all.filter(n => n.status !== 'resolved');
+            const reader = docReader || globalThis._activeDocumentReader || null;
+            const dossierId = this._resolveDossierId(reader?.options?.dossierId, reader);
+            const all = await this.getAllNotes(dossierId);
+            const active = all.filter(n => n.status !== 'resolved');
 
-          const DocEditor = globalThis.CadPlanDocumentEditor || globalThis.DocumentEditor;
-          const overrides = [];
-          if (DocEditor && typeof DocEditor.getOverridesMap === 'function') {
-            const oMap = DocEditor.getOverridesMap();
-            Object.values(oMap).forEach(ov => {
-              if ((ov?.dossierId || 'CadPlan') === dossierId) overrides.push(ov);
-            });
-          }
-
-          if (active.length === 0 && overrides.length === 0) {
-            return `# NO ACTIVE LIVING SPEC DIRECTIVES\nThere are currently no active author notes, element annotations, or in-situ edits attached in the living dossier [${dossierId}].`;
-          }
-
-          let out = `# 🎯 LIVING SPECIFICATION EVOLUTION: AUTHOR DIRECTIVES & UNIVERSAL ANNOTATIONS\n`;
-          out += `**Dossier:** ${dossierId} • **Generated:** ${new Date().toISOString()} • **Author/Inventor:** Rob Brown\n`;
-          out += `**Active Directives:** ${active.length} notes across ${new Set(active.map(n => n.blockKey)).size} locations • **In-Situ Text Revisions:** ${overrides.length}\n`;
-          out += '**Execution Directive:** Incorporate the following author directives and text revisions directly into the specified source files and class methods. Keep all existing verified mathematics, direction cosines, and repository connections fully intact.\n\n';
-          out += '---\n\n';
-
-          const grouped = {};
-          active.forEach(n => {
-            grouped[n.blockKey] = grouped[n.blockKey] || [];
-            grouped[n.blockKey].push(n);
-          });
-
-          const componentClassMap = {
-            comp_fleet_map: { cls: 'HomeFleetVisualizer', file: 'HomeSetup/js/HomeFleetVisualizer.js', desc: 'Interactive Fleet Topology Map' },
-            comp_handoff_deck: { cls: 'HomeHandoffComponent', file: 'HomeSetup/js/HomeHandoffComponent.js', desc: 'Master Opus Router & Fleet Git Synchronizer' },
-            comp_dictation_studio: { cls: 'HomeDictationStudioComponent', file: 'HomeSetup/js/HomeDictationStudioComponent.js', desc: 'Universal Speech & Dictation Studio' },
-            comp_tentative_snapping_lab: { cls: 'TentativeSnappingLab', file: 'CadPlan/js/TentativeSnappingLab.js', desc: 'Interactive Snapping Lab' },
-            comp_nearest_intersection_lab: { cls: 'CadNearestIntersectionLab', file: 'CadPlan/js/CadNearestIntersectionLab.js', desc: 'Nearest Snap Lab' },
-            comp_surface_normal_lab: { cls: 'CadSurfaceNormalLab', file: 'CadPlan/js/CadSurfaceNormalLab.js', desc: 'Surface Normal Lab' },
-            comp_smart_keyin_lab: { cls: 'CadSmartKeyinLab', file: 'CadPlan/js/CadSmartKeyinLab.js', desc: 'SmartKeyin Lab' },
-            comp_tangent_arc_swing_lab: { cls: 'CadTangentArcSwingLab', file: 'CadPlan/js/CadTangentArcSwingLab.js', desc: 'Tangent Arc Swing Studio' },
-            comp_transform_gym: { cls: 'CadTransformGymLab', file: 'CadPlan/js/CadTransformGymLab.js', desc: '3-Point Transform Lab' },
-            comp_zplane_gym: { cls: 'CadZPlaneElevationLab', file: 'CadPlan/js/CadZPlaneElevationLab.js', desc: 'Z-Elevation Lab' },
-            comp_3d_smartline_lab: { cls: 'Cad3DSmartLineLab', file: 'CadPlan/js/Cad3DSmartLineLab.js', desc: '3D SmartLine Studio' },
-            comp_model_studio: { cls: 'CadModelStudioComponent', file: 'CadPlan/js/CadModelStudioComponent.js', desc: '3D Model Studio' },
-            comp_cad_studio_demo: { cls: 'CadStudioDemoComponent', file: 'CadPlan/js/CadStudioDemoComponent.js', desc: 'Production Studio' },
-            comp_studio: { cls: 'QuoraStudioComponent', file: 'QuoraToys/js/QuoraStudioComponent.js', desc: 'Spot-The-Difference Comparator' },
-            comp_annotation: { cls: 'QuoraAnnotationComponent', file: 'QuoraToys/js/QuoraAnnotationComponent.js', desc: 'Universal Annotation & Vector Studio' },
-            comp_bookmarklet: { cls: 'QuoraBookmarkletComponent', file: 'QuoraToys/js/QuoraBookmarkletComponent.js', desc: 'In-Situ Bookmarklet Hub' },
-            comp_extension: { cls: 'QuoraExtensionComponent', file: 'QuoraToys/js/QuoraExtensionComponent.js', desc: 'Chrome Extension Cockpit' },
-            comp_archiver: { cls: 'QuoraArchiverComponent', file: 'QuoraToys/js/QuoraArchiverComponent.js', desc: 'Quora Answer Archiver' },
-            comp_opus_router: { cls: 'OpusRouterComponent', file: 'Opus/js/OpusRouterComponent.js', desc: 'Master Opus Knowledge Router' },
-            block_economic_impact: { cls: 'OpusEconomicImpactComponent', file: 'Opus/js/OpusEconomicImpactComponent.js', desc: 'Google Search Economic Impact Exhibit' },
-            comp_convergence_stepper: { cls: 'OpusConvergenceStepperLab', file: 'Opus/js/OpusConvergenceStepperLab.js', desc: '4-Turn Sifting Stepper' }
-          };
-
-          const dossierPageMaps = {
-            HomeSetup: {
-              topology: { cls: 'HomeTopologyContent', file: 'HomeSetup/js/HomeTopologyContent.js' },
-              network: { cls: 'HomeNetworkContent', file: 'HomeSetup/js/HomeNetworkContent.js' },
-              storage: { cls: 'HomeStorageContent', file: 'HomeSetup/js/HomeStorageContent.js' },
-              nodes: { cls: 'HomeNodesContent', file: 'HomeSetup/js/HomeNodesContent.js' },
-              orchestration: { cls: 'HomeOrchestrationContent', file: 'HomeSetup/js/HomeOrchestrationContent.js' },
-              secrets: { cls: 'HomeSecretsContent', file: 'HomeSetup/js/HomeSecretsContent.js' },
-              handoff: { cls: 'HomeHandoffContent', file: 'HomeSetup/js/HomeHandoffContent.js' },
-              dictation: { cls: 'HomeDictationContent', file: 'HomeSetup/js/HomeDictationContent.js' }
-            },
-            QuoraToys: {
-              studio: { cls: 'QuoraStudioContent', file: 'QuoraToys/js/QuoraToysContent.js' },
-              bookmarklet: { cls: 'QuoraBookmarkletContent', file: 'QuoraToys/js/QuoraToysContent.js' },
-              extension: { cls: 'QuoraExtensionContent', file: 'QuoraToys/js/QuoraToysContent.js' },
-              archiver: { cls: 'QuoraArchiverContent', file: 'QuoraToys/js/QuoraToysContent.js' },
-              vision: { cls: 'QuoraVisionContent', file: 'QuoraToys/js/QuoraToysContent.js' },
-              architecture: { cls: 'QuoraArchitectureContent', file: 'QuoraToys/js/QuoraToysContent.js' },
-              annotation: { cls: 'QuoraAnnotationContent', file: 'QuoraToys/js/QuoraToysContent.js' }
-            },
-            CadPlan: {
-              meta: { cls: 'CadPlanMetaContent', file: 'CadPlan/js/CadPlanMetaContent.js' },
-              origins: { cls: 'CadOriginsContent', file: 'CadPlan/js/CadOriginsContent.js' },
-              philosophy: { cls: 'AccuDrawPhilosophyContent', file: 'CadPlan/js/AccuDrawPhilosophyContent.js' },
-              accucad: { cls: 'AccuCadAuditContent', file: 'CadPlan/js/AccuCadAuditContent.js' },
-              shortcuts: { cls: 'KeyCommandEngineContent', file: 'CadPlan/js/KeyCommandEngineContent.js' },
-              curvedrawer: { cls: 'CadCurveDrawerContent', file: 'CadPlan/js/CadCurveDrawerContent.js' },
-              touchp2p: { cls: 'CadTouchP2PContent', file: 'CadPlan/js/CadTouchP2PContent.js' },
-              demos: { cls: 'CadInteractiveDemoContent', file: 'CadPlan/js/CadInteractiveDemoContent.js' },
-              ecosystem: { cls: 'CadLunoEcosystemContent', file: 'CadPlan/js/CadLunoEcosystemContent.js' },
-              architecture: { cls: 'CadArchitectureDecisionsContent', file: 'CadPlan/js/CadArchitectureDecisionsContent.js' },
-              cadcraft: { cls: 'CadCraftIntegrationContent', file: 'CadPlan/js/CadCraftIntegrationContent.js' },
-              itwin: { cls: 'CadITwinParityContent', file: 'CadPlan/js/CadITwinParityContent.js' },
-              interview: { cls: 'CadVisionInterviewContent', file: 'CadPlan/js/CadVisionInterviewContent.js' }
-            },
-            situation: {
-              overview: { cls: 'OverviewPage', file: 'situation/js/OverviewPage.js' },
-              'elder-advocacy': { cls: 'ElderAdvocacyPage', file: 'situation/js/ElderAdvocacyPage.js' },
-              'caretaker-bias': { cls: 'CaretakerBiasPage', file: 'situation/js/CaretakerBiasPage.js' },
-              'ai-perspective': { cls: 'AiPerspectivePage', file: 'situation/js/AiPerspectivePage.js' },
-              'current-work': { cls: 'CurrentWorkPage', file: 'situation/js/CurrentWorkPage.js' },
-              valuation: { cls: 'ValuationPage', file: 'situation/js/ValuationPage.js' },
-              'court-filing': { cls: 'CourtFilingPage', file: 'situation/js/CourtFilingPage.js' }
-            },
-            EconomicsOfAutomation: {
-              dividend: { cls: 'ArticleContent', file: 'EconomicsOfAutomation/js/ArticleContent.js' },
-              colony: { cls: 'ColonyContent', file: 'EconomicsOfAutomation/js/ColonyContent.js' },
-              earth: { cls: 'EarthContent', file: 'EconomicsOfAutomation/js/EarthContent.js' },
-              statusquo: { cls: 'KineticContent', file: 'EconomicsOfAutomation/js/KineticContent.js' },
-              doomer: { cls: 'DoomerContent', file: 'EconomicsOfAutomation/js/DoomerContent.js' },
-              paradigms: { cls: 'ParadigmsContent', file: 'EconomicsOfAutomation/js/ParadigmsContent.js' },
-              objections: { cls: 'ObjectionsContent', file: 'EconomicsOfAutomation/js/ObjectionsContent.js' },
-              gametheory: { cls: 'GameTheoryContent', file: 'EconomicsOfAutomation/js/GameTheoryContent.js' },
-              rules: { cls: 'RulesContent', file: 'EconomicsOfAutomation/js/RulesContent.js' },
-              'ai-rules': { cls: 'AiRulesContent', file: 'EconomicsOfAutomation/js/AiRulesContent.js' }
-            },
-            Opus: {
-              overview: { cls: 'OpusOverviewContent', file: 'Opus/js/OpusOverviewContent.js' },
-              verification: { cls: 'OpusVerificationContent', file: 'Opus/js/OpusVerificationContent.js' },
-              q1_cad: { cls: 'OpusQ1CadContent', file: 'Opus/js/OpusQ1CadContent.js' },
-              q2_narrative: { cls: 'OpusQ2NarrativeContent', file: 'Opus/js/OpusQ2NarrativeContent.js' },
-              q3_economics: { cls: 'OpusQ3EconomicsContent', file: 'Opus/js/OpusQ3EconomicsContent.js' },
-              q4_cockpit: { cls: 'OpusQ4CockpitContent', file: 'Opus/js/OpusQ4CockpitContent.js' },
-              strategy: { cls: 'OpusGrandStrategyContent', file: 'Opus/js/OpusGrandStrategyContent.js' }
-            },
-            accudraw: {
-              overview: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
-              inventions: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
-              articles: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
-              lore: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
-              valuation: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
-              verify: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' }
-            },
-            ValuationOfAccudraw: {
-              overview: { cls: 'ValuationOfAccudraw', file: 'ValuationOfAccudraw/js/ValuationOfAccudraw.js' }
-            },
-            JobsAndAI: {
-              overview: { cls: 'JobsAndAI', file: 'JobsAndAI/js/JobsAndAI.js' },
-              thesis: { cls: 'ThesisPage', file: 'JobsAndAI/js/ThesisPage.js' },
-              'ai-perspective': { cls: 'AiPerspectivePage', file: 'JobsAndAI/js/AiPerspectivePage.js' }
-            }
-          };
-
-          let itemNumber = 1;
-          const allNoteIds = [];
-
-          for (const [key, notes] of Object.entries(grouped)) {
-            const [pageId, blockId] = key.split(':');
-            const isComponent = Boolean(componentClassMap[blockId] || blockId.startsWith('comp_'));
-            const isUniversal = Boolean(notes[0]?.isUniversalElement || notes[0]?.xpath);
-
-            let targetCls = '';
-            let targetFile = '';
-            let targetDesc = '';
-            let previewText = '';
-
-            if (isComponent && componentClassMap[blockId]) {
-              targetCls = componentClassMap[blockId].cls;
-              targetFile = componentClassMap[blockId].file;
-              targetDesc = componentClassMap[blockId].desc;
-            } else {
-              const readerPage = reader?.pages?.find(p => p.id === pageId);
-              const readerDocCls = readerPage?.docClass ? readerPage.docClass() : null;
-              const mapped = dossierPageMaps[dossierId]?.[pageId];
-              targetCls = mapped?.cls || readerDocCls?.name || (pageId.charAt(0).toUpperCase() + pageId.slice(1) + 'Content');
-              targetFile = mapped?.file || `${dossierId}/js/${targetCls}.js`;
-
-              const docCls = readerDocCls || globalThis[targetCls];
-              if (docCls && typeof docCls[blockId] === 'function') {
-                const val = docCls[blockId]();
-                previewText = Array.isArray(val) ? val.join('\n\n') : String(val);
-              }
-            }
-
-            if (!previewText) {
-              const domEl = document.querySelector(`[data-block-id="${blockId}"], [data-block="${blockId}"]`);
-              if (domEl) {
-                previewText = (domEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 320);
-              }
-            }
-            if (!previewText && notes[0]?.blockPreview) {
-              previewText = notes[0].blockPreview;
-            }
-
-            const hasStaticMethod = Boolean(globalThis[targetCls] && typeof globalThis[targetCls][blockId] === 'function');
-            const targetMethod = isComponent ? 'render' : (hasStaticMethod ? blockId : 'render');
-
-            out += `## ${itemNumber++}. Target: \`${targetCls}.${isComponent ? 'render' : blockId}\`\n`;
-            out += `**Page / Section:** \`${pageId}\` • **Block / Element ID:** \`${blockId}\`\n`;
-            if (notes[0]?.enclosingBlockId && notes[0].enclosingBlockId !== blockId) {
-              out += `**Enclosing Block:** \`${notes[0].enclosingBlockId}\`\n`;
-            }
-            out += `**Target File:** \`${targetFile}\`\n`;
-            if (targetDesc) out += `**Component Role:** *${targetDesc}*\n`;
-
-            if (isUniversal && notes[0]?.xpath) {
-              out += `**DOM XPath Locator:** \`${notes[0].xpath}\`\n`;
-              if (notes[0].cssPath) out += `**CSS Selector:** \`${notes[0].cssPath}\`\n`;
-            }
-            out += '\n';
-
-            if (previewText) {
-              out += '### Context / Code Excerpt:\n';
-              out += '> ' + previewText.replace(/\n+/g, '\n> ') + '\n\n';
-            }
-
-            out += '### Author Directives & Living Annotations:\n';
-            notes.sort((a, b) => a.timestamp - b.timestamp).forEach((note, idx) => {
-              allNoteIds.push(note.id);
-              const timeStr = new Date(note.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-              const cleanTag = note.status === 'pending_cleanup' ? ' `[🧹 MARKED FOR ARCHIVE]`' : '';
-              out += `${idx + 1}. **(${timeStr} • ID: \`${note.id}\`)${cleanTag}:** ${note.text}\n`;
-              if (note.videoLink) {
-                out += `   - 📹 *Video Anchor:* \`${note.videoLink.videoId}\` @ **${note.videoLink.time}s** (${note.videoLink.label || 'Timestamp'})\n`;
-              }
-            });
-            out += '\n';
-
-            out += '### Expected Implementation Output Container:\n';
-            out += '<' + `script data-file="${targetFile}" data-method="${targetCls}.${targetMethod}" data-action="patch">\n`;
-            out += `// Updated implementation incorporating author directives for [${blockId}]...\n`;
-            out += '<' + '/script>\n\n';
-            out += '---\n\n';
-          }
-
-          if (overrides.length > 0 && DocEditor && typeof DocEditor.generateSurgicalPatches === 'function') {
-            const revPatches = DocEditor.generateSurgicalPatches(dossierId);
-            if (revPatches) {
-              out += `## ✏️ In-Situ Text Revisions (${overrides.length})\n\n`;
-              overrides.forEach((ov, idx) => {
-                out += `${idx + 1}. **\`${ov.pageId}/${ov.blockId}\`**: ${ov.text}\n`;
+            const DocEditor = globalThis.CadPlanDocumentEditor || globalThis.DocumentEditor;
+            const overrides = [];
+            if (DocEditor && typeof DocEditor.getOverridesMap === 'function') {
+              const oMap = DocEditor.getOverridesMap();
+              Object.values(oMap).forEach(ov => {
+                if ((ov?.dossierId || 'CadPlan') === dossierId) overrides.push(ov);
               });
-              out += `\n\`\`\`html\n${revPatches}\n\`\`\`\n\n`;
             }
+
+            if (active.length === 0 && overrides.length === 0) {
+              return `# NO ACTIVE LIVING SPEC DIRECTIVES\nThere are currently no active author notes, element annotations, or in-situ edits attached in the living dossier [${dossierId}].`;
+            }
+
+            let out = `# 🎯 LIVING SPECIFICATION EVOLUTION: AUTHOR DIRECTIVES & UNIVERSAL ANNOTATIONS\n`;
+            out += `**Dossier:** ${dossierId} • **Generated:** ${new Date().toISOString()} • **Author/Inventor:** Rob Brown\n`;
+            out += `**Active Directives:** ${active.length} notes across ${new Set(active.map(n => n.blockKey)).size} locations • **In-Situ Text Revisions:** ${overrides.length}\n`;
+            out += '**Execution Directive:** Incorporate the following author directives and text revisions directly into the specified source files and class methods. Keep all existing verified mathematics, direction cosines, and repository connections fully intact.\n\n';
+            out += '---\n\n';
+
+            const grouped = {};
+            active.forEach(n => {
+              grouped[n.blockKey] = grouped[n.blockKey] || [];
+              grouped[n.blockKey].push(n);
+            });
+
+            const componentClassMap = {
+              comp_teleport_hub: { cls: 'LunoTeleportHubComponent', file: 'Luno/docs/LunoDocChapters.js', desc: 'Teleport Hub & DSL Console' },
+              comp_instructions_hub: { cls: 'LunoInstructionsHubComponent', file: 'Luno/docs/LunoDocChapters.js', desc: 'Modular LLM Instructions Hub' },
+              comp_context_sandbox: { cls: 'LunoDemandPagedComponent', file: 'Luno/docs/LunoDocChapters.js', desc: 'Demand-Paged Context Sandbox' },
+              comp_metrics: { cls: 'LunoMetricsComponent', file: 'Luno/docs/LunoDocChapters.js', desc: 'Codebase Metrics Analyzer' },
+              comp_stringifier: { cls: 'LunoStringifierComponent', file: 'Luno/docs/LunoDocChapters.js', desc: 'Runtime Stringifier' },
+              comp_satellites: { cls: 'LunoSatelliteToolsComponent', file: 'Luno/docs/LunoDocChapters.js', desc: 'Satellite Sibling Projects' },
+              comp_ecosystem_cleanup: { cls: 'LunoEcosystemCleanupDoc', file: 'Luno/docs/LunoEcosystemCleanupDoc.js', desc: 'Ecosystem & Lego Cleanup Map' },
+              comp_reference_docs: { cls: 'LunoReferenceDocsComponent', file: 'Luno/docs/LunoReferenceDocsChapter.js', desc: 'Reference Guides & Teleport HTML Reader' },
+              comp_fleet_map: { cls: 'HomeFleetVisualizer', file: 'HomeSetup/js/HomeFleetVisualizer.js', desc: 'Interactive Fleet Topology Map' },
+              comp_handoff_deck: { cls: 'HomeHandoffComponent', file: 'HomeSetup/js/HomeHandoffComponent.js', desc: 'Master Opus Router & Fleet Git Synchronizer' },
+              comp_dictation_studio: { cls: 'HomeDictationStudioComponent', file: 'HomeSetup/js/HomeDictationStudioComponent.js', desc: 'Universal Speech & Dictation Studio' },
+              comp_tentative_snapping_lab: { cls: 'TentativeSnappingLab', file: 'CadPlan/js/TentativeSnappingLab.js', desc: 'Interactive Snapping Lab' },
+              comp_nearest_intersection_lab: { cls: 'CadNearestIntersectionLab', file: 'CadPlan/js/CadNearestIntersectionLab.js', desc: 'Nearest Snap Lab' },
+              comp_surface_normal_lab: { cls: 'CadSurfaceNormalLab', file: 'CadPlan/js/CadSurfaceNormalLab.js', desc: 'Surface Normal Lab' },
+              comp_smart_keyin_lab: { cls: 'CadSmartKeyinLab', file: 'CadPlan/js/CadSmartKeyinLab.js', desc: 'SmartKeyin Lab' },
+              comp_tangent_arc_swing_lab: { cls: 'CadTangentArcSwingLab', file: 'CadPlan/js/CadTangentArcSwingLab.js', desc: 'Tangent Arc Swing Studio' },
+              comp_transform_gym: { cls: 'CadTransformGymLab', file: 'CadPlan/js/CadTransformGymLab.js', desc: '3-Point Transform Lab' },
+              comp_zplane_gym: { cls: 'CadZPlaneElevationLab', file: 'CadPlan/js/CadZPlaneElevationLab.js', desc: 'Z-Elevation Lab' },
+              comp_3d_smartline_lab: { cls: 'Cad3DSmartLineLab', file: 'CadPlan/js/Cad3DSmartLineLab.js', desc: '3D SmartLine Studio' },
+              comp_model_studio: { cls: 'CadModelStudioComponent', file: 'CadPlan/js/CadModelStudioComponent.js', desc: '3D Model Studio' },
+              comp_cad_studio_demo: { cls: 'CadStudioDemoComponent', file: 'CadPlan/js/CadStudioDemoComponent.js', desc: 'Production Studio' },
+              comp_studio: { cls: 'QuoraStudioComponent', file: 'QuoraToys/js/QuoraStudioComponent.js', desc: 'Spot-The-Difference Comparator' },
+              comp_annotation: { cls: 'QuoraAnnotationComponent', file: 'QuoraToys/js/QuoraAnnotationComponent.js', desc: 'Universal Annotation & Vector Studio' },
+              comp_bookmarklet: { cls: 'QuoraBookmarkletComponent', file: 'QuoraToys/js/QuoraBookmarkletComponent.js', desc: 'In-Situ Bookmarklet Hub' },
+              comp_extension: { cls: 'QuoraExtensionComponent', file: 'QuoraToys/js/QuoraExtensionComponent.js', desc: 'Chrome Extension Cockpit' },
+              comp_archiver: { cls: 'QuoraArchiverComponent', file: 'QuoraToys/js/QuoraArchiverComponent.js', desc: 'Quora Answer Archiver' },
+              comp_opus_router: { cls: 'OpusRouterComponent', file: 'Opus/js/OpusRouterComponent.js', desc: 'Master Opus Knowledge Router' },
+              block_economic_impact: { cls: 'OpusEconomicImpactComponent', file: 'Opus/js/OpusEconomicImpactComponent.js', desc: 'Google Search Economic Impact Exhibit' },
+              comp_convergence_stepper: { cls: 'OpusConvergenceStepperLab', file: 'Opus/js/OpusConvergenceStepperLab.js', desc: '4-Turn Sifting Stepper' }
+            };
+
+            const dossierPageMaps = {
+              Luno: {
+                teleport_hub: { cls: 'LunoTeleportDocContent', file: 'Luno/docs/LunoDocChapters.js' },
+                teleport_spec: { cls: 'LunoTeleportSpecContent', file: 'Luno/docs/LunoDocChapters.js' },
+                protocol_hub: { cls: 'LunoProtocolDocContent', file: 'Luno/docs/LunoDocChapters.js' },
+                workspace_tools: { cls: 'LunoToolsDocContent', file: 'Luno/docs/LunoDocChapters.js' },
+                architecture_map: { cls: 'LunoArchitectureDocContent', file: 'Luno/docs/LunoDocChapters.js' },
+                next_handoff: { cls: 'LunoNextThreadHandoffContent', file: 'Luno/docs/LunoDocChapters.js' },
+                unified_docs_plan: { cls: 'LunoUnifiedDocsPlan', file: 'Luno/docs/LunoUnifiedDocsPlan.js' },
+                reference_docs: { cls: 'LunoReferenceDocsContent', file: 'Luno/docs/LunoReferenceDocsChapter.js' }
+              },
+              HomeSetup: {
+                topology: { cls: 'HomeTopologyContent', file: 'HomeSetup/js/HomeTopologyContent.js' },
+                network: { cls: 'HomeNetworkContent', file: 'HomeSetup/js/HomeNetworkContent.js' },
+                storage: { cls: 'HomeStorageContent', file: 'HomeSetup/js/HomeStorageContent.js' },
+                nodes: { cls: 'HomeNodesContent', file: 'HomeSetup/js/HomeNodesContent.js' },
+                orchestration: { cls: 'HomeOrchestrationContent', file: 'HomeSetup/js/HomeOrchestrationContent.js' },
+                secrets: { cls: 'HomeSecretsContent', file: 'HomeSetup/js/HomeSecretsContent.js' },
+                handoff: { cls: 'HomeHandoffContent', file: 'HomeSetup/js/HomeHandoffContent.js' },
+                dictation: { cls: 'HomeDictationContent', file: 'HomeSetup/js/HomeDictationContent.js' }
+              },
+              QuoraToys: {
+                studio: { cls: 'QuoraStudioContent', file: 'QuoraToys/js/QuoraToysContent.js' },
+                bookmarklet: { cls: 'QuoraBookmarkletContent', file: 'QuoraToys/js/QuoraToysContent.js' },
+                extension: { cls: 'QuoraExtensionContent', file: 'QuoraToys/js/QuoraToysContent.js' },
+                archiver: { cls: 'QuoraArchiverContent', file: 'QuoraToys/js/QuoraToysContent.js' },
+                vision: { cls: 'QuoraVisionContent', file: 'QuoraToys/js/QuoraToysContent.js' },
+                architecture: { cls: 'QuoraArchitectureContent', file: 'QuoraToys/js/QuoraToysContent.js' },
+                annotation: { cls: 'QuoraAnnotationContent', file: 'QuoraToys/js/QuoraToysContent.js' }
+              },
+              CadPlan: {
+                meta: { cls: 'CadPlanMetaContent', file: 'CadPlan/js/CadPlanMetaContent.js' },
+                origins: { cls: 'CadOriginsContent', file: 'CadPlan/js/CadOriginsContent.js' },
+                philosophy: { cls: 'AccuDrawPhilosophyContent', file: 'CadPlan/js/AccuDrawPhilosophyContent.js' },
+                accucad: { cls: 'AccuCadAuditContent', file: 'CadPlan/js/AccuCadAuditContent.js' },
+                shortcuts: { cls: 'KeyCommandEngineContent', file: 'CadPlan/js/KeyCommandEngineContent.js' },
+                curvedrawer: { cls: 'CadCurveDrawerContent', file: 'CadPlan/js/CadCurveDrawerContent.js' },
+                touchp2p: { cls: 'CadTouchP2PContent', file: 'CadPlan/js/CadTouchP2PContent.js' },
+                demos: { cls: 'CadInteractiveDemoContent', file: 'CadPlan/js/CadInteractiveDemoContent.js' },
+                ecosystem: { cls: 'CadLunoEcosystemContent', file: 'CadPlan/js/CadLunoEcosystemContent.js' },
+                architecture: { cls: 'CadArchitectureDecisionsContent', file: 'CadPlan/js/CadArchitectureDecisionsContent.js' },
+                cadcraft: { cls: 'CadCraftIntegrationContent', file: 'CadPlan/js/CadCraftIntegrationContent.js' },
+                itwin: { cls: 'CadITwinParityContent', file: 'CadPlan/js/CadITwinParityContent.js' },
+                interview: { cls: 'CadVisionInterviewContent', file: 'CadPlan/js/CadVisionInterviewContent.js' }
+              },
+              situation: {
+                overview: { cls: 'OverviewPage', file: 'situation/js/OverviewPage.js' },
+                'elder-advocacy': { cls: 'ElderAdvocacyPage', file: 'situation/js/ElderAdvocacyPage.js' },
+                'caretaker-bias': { cls: 'CaretakerBiasPage', file: 'situation/js/CaretakerBiasPage.js' },
+                'ai-perspective': { cls: 'AiPerspectivePage', file: 'situation/js/AiPerspectivePage.js' },
+                'current-work': { cls: 'CurrentWorkPage', file: 'situation/js/CurrentWorkPage.js' },
+                valuation: { cls: 'ValuationPage', file: 'situation/js/ValuationPage.js' },
+                'court-filing': { cls: 'CourtFilingPage', file: 'situation/js/CourtFilingPage.js' }
+              },
+              EconomicsOfAutomation: {
+                dividend: { cls: 'ArticleContent', file: 'EconomicsOfAutomation/js/ArticleContent.js' },
+                colony: { cls: 'ColonyContent', file: 'EconomicsOfAutomation/js/ColonyContent.js' },
+                earth: { cls: 'EarthContent', file: 'EconomicsOfAutomation/js/EarthContent.js' },
+                statusquo: { cls: 'KineticContent', file: 'EconomicsOfAutomation/js/KineticContent.js' },
+                doomer: { cls: 'DoomerContent', file: 'EconomicsOfAutomation/js/DoomerContent.js' },
+                paradigms: { cls: 'ParadigmsContent', file: 'EconomicsOfAutomation/js/ParadigmsContent.js' },
+                objections: { cls: 'ObjectionsContent', file: 'EconomicsOfAutomation/js/ObjectionsContent.js' },
+                gametheory: { cls: 'GameTheoryContent', file: 'EconomicsOfAutomation/js/GameTheoryContent.js' },
+                rules: { cls: 'RulesContent', file: 'EconomicsOfAutomation/js/RulesContent.js' },
+                'ai-rules': { cls: 'AiRulesContent', file: 'EconomicsOfAutomation/js/AiRulesContent.js' }
+              },
+              Opus: {
+                overview: { cls: 'OpusOverviewContent', file: 'Opus/js/OpusOverviewContent.js' },
+                verification: { cls: 'OpusVerificationContent', file: 'Opus/js/OpusVerificationContent.js' },
+                q1_cad: { cls: 'OpusQ1CadContent', file: 'Opus/js/OpusQ1CadContent.js' },
+                q2_narrative: { cls: 'OpusQ2NarrativeContent', file: 'Opus/js/OpusQ2NarrativeContent.js' },
+                q3_economics: { cls: 'OpusQ3EconomicsContent', file: 'Opus/js/OpusQ3EconomicsContent.js' },
+                q4_cockpit: { cls: 'OpusQ4CockpitContent', file: 'Opus/js/OpusQ4CockpitContent.js' },
+                strategy: { cls: 'OpusGrandStrategyContent', file: 'Opus/js/OpusGrandStrategyContent.js' }
+              },
+              accudraw: {
+                overview: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
+                inventions: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
+                articles: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
+                lore: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
+                valuation: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' },
+                verify: { cls: 'AccuDrawArchiveApp', file: 'accudraw/js/AccuDrawArchiveApp.js' }
+              },
+              ValuationOfAccudraw: {
+                overview: { cls: 'ValuationOfAccudraw', file: 'ValuationOfAccudraw/js/ValuationOfAccudraw.js' }
+              },
+              JobsAndAI: {
+                overview: { cls: 'JobsAndAI', file: 'JobsAndAI/js/JobsAndAI.js' },
+                thesis: { cls: 'ThesisPage', file: 'JobsAndAI/js/ThesisPage.js' },
+                'ai-perspective': { cls: 'AiPerspectivePage', file: 'JobsAndAI/js/AiPerspectivePage.js' }
+              }
+            };
+
+            let itemNumber = 1;
+            const allNoteIds = [];
+
+            for (const [key, notes] of Object.entries(grouped)) {
+              const [pageId, blockId] = key.split(':');
+              const isComponent = Boolean(componentClassMap[blockId] || blockId.startsWith('comp_'));
+              const isUniversal = Boolean(notes[0]?.isUniversalElement || notes[0]?.xpath);
+
+              let targetCls = '';
+              let targetFile = '';
+              let targetDesc = '';
+              let previewText = '';
+
+              if (isComponent && componentClassMap[blockId]) {
+                targetCls = componentClassMap[blockId].cls;
+                targetFile = componentClassMap[blockId].file;
+                targetDesc = componentClassMap[blockId].desc;
+              } else {
+                const readerPage = reader?.pages?.find(p => p.id === pageId);
+                const readerDocCls = readerPage?.docClass ? readerPage.docClass() : null;
+                const mapped = dossierPageMaps[dossierId]?.[pageId];
+                targetCls = mapped?.cls || readerDocCls?.name || (pageId.charAt(0).toUpperCase() + pageId.slice(1) + 'Content');
+                targetFile = mapped?.file || `${dossierId}/js/${targetCls}.js`;
+
+                const docCls = readerDocCls || globalThis[targetCls];
+                if (docCls && typeof docCls[blockId] === 'function') {
+                  const val = docCls[blockId]();
+                  previewText = Array.isArray(val) ? val.join('\n\n') : String(val);
+                }
+              }
+
+              if (!previewText) {
+                const domEl = document.querySelector(`[data-block-id="${blockId}"], [data-block="${blockId}"]`);
+                if (domEl) {
+                  previewText = (domEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 320);
+                }
+              }
+              if (!previewText && notes[0]?.blockPreview) {
+                previewText = notes[0].blockPreview;
+              }
+
+              const hasStaticMethod = Boolean(globalThis[targetCls] && typeof globalThis[targetCls][blockId] === 'function');
+              const targetMethod = isComponent ? 'render' : (hasStaticMethod ? blockId : 'render');
+
+              out += `## ${itemNumber++}. Target: \`${targetCls}.${isComponent ? 'render' : blockId}\`\n`;
+              out += `**Page / Section:** \`${pageId}\` • **Block / Element ID:** \`${blockId}\`\n`;
+              if (notes[0]?.enclosingBlockId && notes[0].enclosingBlockId !== blockId) {
+                out += `**Enclosing Block:** \`${notes[0].enclosingBlockId}\`\n`;
+              }
+              out += `**Target File:** \`${targetFile}\`\n`;
+              if (targetDesc) out += `**Component Role:** *${targetDesc}*\n`;
+
+              if (isUniversal && notes[0]?.xpath) {
+                out += `**DOM XPath Locator:** \`${notes[0].xpath}\`\n`;
+                if (notes[0].cssPath) out += `**CSS Selector:** \`${notes[0].cssPath}\`\n`;
+              }
+              out += '\n';
+
+              if (previewText) {
+                out += '### Context / Code Excerpt:\n';
+                out += '> ' + previewText.replace(/\n+/g, '\n> ') + '\n\n';
+              }
+
+              out += '### Author Directives & Living Annotations:\n';
+              notes.sort((a, b) => a.timestamp - b.timestamp).forEach((note, idx) => {
+                allNoteIds.push(note.id);
+                const timeStr = new Date(note.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const cleanTag = note.status === 'pending_cleanup' ? ' `[🧹 MARKED FOR ARCHIVE]`' : '';
+                out += `${idx + 1}. **(${timeStr} • ID: \`${note.id}\`)${cleanTag}:** ${note.text}\n`;
+                if (note.videoLink) {
+                  out += `   - 📹 *Video Anchor:* \`${note.videoLink.videoId}\` @ **${note.videoLink.time}s** (${note.videoLink.label || 'Timestamp'})\n`;
+                }
+              });
+              out += '\n';
+
+              out += '### Expected Implementation Output Container:\n';
+              out += '<' + `script data-file="${targetFile}" data-method="${targetCls}.${targetMethod}" data-action="patch">\n`;
+              out += `// Updated implementation incorporating author directives for [${blockId}]...\n`;
+              out += '<' + '/script>\n\n';
+              out += '---\n\n';
+            }
+
+            if (overrides.length > 0 && DocEditor && typeof DocEditor.generateSurgicalPatches === 'function') {
+              const revPatches = DocEditor.generateSurgicalPatches(dossierId);
+              if (revPatches) {
+                out += `## ✏️ In-Situ Text Revisions (${overrides.length})\n\n`;
+                overrides.forEach((ov, idx) => {
+                  out += `${idx + 1}. **\`${ov.pageId}/${ov.blockId}\`**: ${ov.text}\n`;
+                });
+                out += `\n\`\`\`html\n${revPatches}\n\`\`\`\n\n`;
+              }
+            }
+
+            if (allNoteIds.length > 0) {
+              out += `### Auto-Resolution Footer (Include inside your html patch block when finished):\n`;
+              out += `\`<!-- RESOLVED_NOTES: ${allNoteIds.join(', ')} -->\`\n`;
+            }
+
+            return out.trim();
           }
-
-          if (allNoteIds.length > 0) {
-            out += `### Auto-Resolution Footer (Include inside your html patch block when finished):\n`;
-            out += `\`<!-- RESOLVED_NOTES: ${allNoteIds.join(', ')} -->\`\n`;
-          }
-
-          return out.trim();
-        }
-
   static async openPromptBuilderDialog(docReader = null) {
       const reader = docReader || globalThis._activeDocumentReader || null;
       const dossierId = this._resolveDossierId(reader?.options?.dossierId, reader);

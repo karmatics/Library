@@ -90,112 +90,116 @@ class LunoLoader {
   }
 
   static async loadApp(containerId) {
-        try {
-          var cId = containerId || 'app-container';
-          var meta = null;
-
-          var base = window.location.origin + window.location.pathname;
-          if (!base.endsWith('/')) {
-            base = base.substring(0, base.lastIndexOf('/') + 1);
-          }
-
           try {
-            var res = await fetch(base + 'luno.json?v=' + Date.now());
-            if (res.ok) meta = await res.json();
-          } catch (e) {}
+            var cId = containerId || 'app-container';
+            var meta = null;
 
-          if (!meta) {
-            try {
-              var resFallback = await fetch('./luno.json?v=' + Date.now());
-              if (resFallback.ok) meta = await resFallback.json();
-            } catch (e2) {}
-          }
-
-          if (!meta) {
-            throw new Error('Could not load luno.json for application.');
-          }
-
-          const statusMsg = document.getElementById('aardvark-boot-msg');
-          const updateBootStatus = (txt) => {
-            if (statusMsg) statusMsg.textContent = txt;
-          };
-
-          var rawLibs = Array.isArray(meta.library) ? meta.library : [];
-          var libs = [];
-          for (var li = 0; li < rawLibs.length; li++) {
-            if (rawLibs[li] === 'AccuDrawManipulator.js') {
-              libs.push(
-                'manipulator/AccuDrawContextHints.js',
-                'manipulator/RelativeFrame3D.js',
-                'manipulator/TwoBoneIKSolver3D.js',
-                'manipulator/PlaneFlipper3D.js',
-                'manipulator/AxisGesture3D.js',
-                'manipulator/Dial3D.js',
-                'manipulator/ScaleHandles3D.js'
-              );
+            var base = window.location.origin + window.location.pathname;
+            if (!base.endsWith('/')) {
+              base = base.substring(0, base.lastIndexOf('/') + 1);
             }
-            libs.push(rawLibs[li]);
-          }
-          var libUrls = Array.from(new Set(libs)).map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
 
-          var styles = Array.isArray(meta.styles) ? meta.styles : [];
-          for (var s = 0; s < styles.length; s++) {
-            var styleUrl = LunoLoader.resolveScriptUrl(styles[s]);
-            LunoLoader.loadStylesheet(styleUrl);
-          }
+            try {
+              var res = await fetch(base + 'luno.json?v=' + Date.now());
+              if (res.ok) meta = await res.json();
+            } catch (e) {}
 
-          updateBootStatus('Loading core libraries...');
-          await LunoLoader.loadScriptsInOrder(libUrls);
+            if (!meta) {
+              try {
+                var resFallback = await fetch('./luno.json?v=' + Date.now());
+                if (resFallback.ok) meta = await resFallback.json();
+              } catch (e2) {}
+            }
 
-          if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
-            DomBasics.run();
-          }
+            if (!meta) {
+              throw new Error('Could not load luno.json for application.');
+            }
 
-          var scripts = Array.isArray(meta.main) ? meta.main : [];
-          var mainUrls = scripts.map(s => LunoLoader.resolveScriptUrl(s));
+            if (typeof document !== 'undefined' && (meta.title || meta.name)) {
+              document.title = meta.title || meta.name;
+            }
 
-          updateBootStatus('Loading player interface...');
-          await LunoLoader.loadScriptsInOrder(mainUrls, (cur, total) => {
-            updateBootStatus(`Loading player components (${cur}/${total})...`);
-          });
+            const statusMsg = document.getElementById('aardvark-boot-msg');
+            const updateBootStatus = (txt) => {
+              if (statusMsg) statusMsg.textContent = txt;
+            };
 
-          try {
-            await LunoLoader.applyPatchLog(meta.name);
-          } catch (plErr) {}
-
-          var entry = meta.entrypoint || {};
-          var clsName = entry.class || meta.mainClass || 'Main';
-          var mthName = entry.method || 'run';
-
-          var EntryClass = globalThis[clsName] || window[clsName];
-          if (!EntryClass) {
-            throw new Error('Entrypoint class [' + clsName + '] not found in loaded scope.');
-          }
-
-          var container = document.getElementById(cId) || document.body;
-          var inst = new EntryClass();
-
-          updateBootStatus('Launching...');
-          if (typeof inst[mthName] === 'function') {
-            await inst[mthName]({ container: container, meta: meta });
-          } else if (typeof EntryClass[mthName] === 'function') {
-            await EntryClass[mthName]({ container: container, meta: meta });
-          }
-
-          if (meta.universalComments) {
-            LunoLoader.ensureCommentsLoaded().then(() => {
-              if (typeof UniversalCommentsOverlay !== 'undefined') {
-                UniversalCommentsOverlay.attach(container, { dossierId: meta.name, pageId: 'overview' });
+            var rawLibs = Array.isArray(meta.library) ? meta.library : [];
+            var libs = [];
+            for (var li = 0; li < rawLibs.length; li++) {
+              if (rawLibs[li] === 'AccuDrawManipulator.js') {
+                libs.push(
+                  'manipulator/AccuDrawContextHints.js',
+                  'manipulator/RelativeFrame3D.js',
+                  'manipulator/TwoBoneIKSolver3D.js',
+                  'manipulator/PlaneFlipper3D.js',
+                  'manipulator/AxisGesture3D.js',
+                  'manipulator/Dial3D.js',
+                  'manipulator/ScaleHandles3D.js'
+                );
               }
-            }).catch(() => {});
-          }
+              libs.push(rawLibs[li]);
+            }
+            var libUrls = Array.from(new Set(libs)).map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
 
-        } catch (err) {
-          console.error('[LunoLoader Exception]', err);
-          var box = document.getElementById(containerId || 'app-container') || document.body;
-          box.innerHTML = '<div style="padding:1.5rem; background:#2c080a; color:#ff7b72; border:2px solid #f85149; border-radius:8px; font-family:monospace; margin:1rem;"><h3>⚠️ Application Load Error</h3><pre>' + err.message + '\n' + (err.stack || '') + '</pre></div>';
+            var styles = Array.isArray(meta.styles) ? meta.styles : [];
+            for (var s = 0; s < styles.length; s++) {
+              var styleUrl = LunoLoader.resolveScriptUrl(styles[s]);
+              LunoLoader.loadStylesheet(styleUrl);
+            }
+
+            updateBootStatus('Loading core libraries...');
+            await LunoLoader.loadScriptsInOrder(libUrls);
+
+            if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
+              DomBasics.run();
+            }
+
+            var scripts = Array.isArray(meta.main) ? meta.main : [];
+            var mainUrls = scripts.map(s => LunoLoader.resolveScriptUrl(s));
+
+            updateBootStatus('Loading player interface...');
+            await LunoLoader.loadScriptsInOrder(mainUrls, (cur, total) => {
+              updateBootStatus(`Loading player components (${cur}/${total})...`);
+            });
+
+            try {
+              await LunoLoader.applyPatchLog(meta.name);
+            } catch (plErr) {}
+
+            var entry = meta.entrypoint || {};
+            var clsName = entry.class || meta.mainClass || 'Main';
+            var mthName = entry.method || 'run';
+
+            var EntryClass = globalThis[clsName] || window[clsName];
+            if (!EntryClass) {
+              throw new Error('Entrypoint class [' + clsName + '] not found in loaded scope.');
+            }
+
+            var container = document.getElementById(cId) || document.body;
+            var inst = new EntryClass();
+
+            updateBootStatus('Launching...');
+            if (typeof inst[mthName] === 'function') {
+              await inst[mthName]({ container: container, meta: meta });
+            } else if (typeof EntryClass[mthName] === 'function') {
+              await EntryClass[mthName]({ container: container, meta: meta });
+            }
+
+            if (meta.universalComments) {
+              LunoLoader.ensureCommentsLoaded().then(() => {
+                if (typeof UniversalCommentsOverlay !== 'undefined') {
+                  UniversalCommentsOverlay.attach(container, { dossierId: meta.name, pageId: 'overview' });
+                }
+              }).catch(() => {});
+            }
+
+          } catch (err) {
+            console.error('[LunoLoader Exception]', err);
+            var box = document.getElementById(containerId || 'app-container') || document.body;
+            box.innerHTML = '<div style="padding:1.5rem; background:#2c080a; color:#ff7b72; border:2px solid #f85149; border-radius:8px; font-family:monospace; margin:1rem;"><h3>⚠️ Application Load Error</h3><pre>' + err.message + '\n' + (err.stack || '') + '</pre></div>';
+          }
         }
-      }
   static renderEmergencyCockpit(containerId, missingClass, meta) {
     const container = document.getElementById(containerId) || document.body;
     container.innerHTML = `
@@ -492,6 +496,43 @@ class LunoLoader {
         el.disabled = true;
       });
     }
+
+  static async ensureDocsLoaded() {
+        if (typeof globalThis.DocumentReader !== 'undefined' && typeof globalThis.SidePanel !== 'undefined') {
+          return true;
+        }
+        if (LunoLoader._docsLoadPromise) {
+          return await LunoLoader._docsLoadPromise;
+        }
+        LunoLoader._docsLoadPromise = (async () => {
+          if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
+            DomBasics.run();
+          }
+          const deps = [
+            ['SidePanel', 'Library/SidePanel.js'],
+            ['CadPlanDataRegistry', 'Library/CadPlanDataRegistry.js'],
+            ['SupabaseCommentsAdapter', 'Library/SupabaseCommentsAdapter.js'],
+            ['CadPlanItemNotes', 'Library/CadPlanItemNotes.js'],
+            ['CadPlanDocumentEditor', 'Library/CadPlanDocumentEditor.js'],
+            ['CadPlanAardvark', 'Library/CadPlanAardvark.js'],
+            ['DocumentReader', 'Library/DocumentReader.js']
+          ];
+          const urls = deps
+            .filter(([cls]) => typeof globalThis[cls] === 'undefined')
+            .map(([, rel]) => LunoLoader.resolveScriptUrl(rel));
+          if (urls.length > 0) {
+            await LunoLoader.loadScriptsInOrder(urls);
+          }
+          if (typeof LunoLoader.ensureCommentsLoaded === 'function') {
+            await LunoLoader.ensureCommentsLoaded().catch(() => {});
+          }
+          if (typeof LunoLoader.ensurePartialEngineLoaded === 'function') {
+            await LunoLoader.ensurePartialEngineLoaded().catch(() => {});
+          }
+          return typeof globalThis.DocumentReader !== 'undefined';
+        })();
+        return await LunoLoader._docsLoadPromise;
+      }
 }
 
 globalThis.LunoLoader = LunoLoader;

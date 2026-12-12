@@ -134,6 +134,12 @@ class DictationPolicy {
       if (!this.enabled) return items;
       const out = [];
       const MAX = 4;
+      const MAX_DELAY_BACK = 10;
+      const ADJECTIVE_PRE = new Set([
+        'a', 'an', 'the', 'my', 'your', 'his', 'her', 'its', 'our', 'their',
+        'this', 'very', 'more', 'most', 'quite', 'so', 'too', 'purely', 'strictly', 'in', 'into', 'of'
+      ]);
+      this._delayedReverts = [];
 
       const mergeTime = (slice) => {
         if (!slice || !slice.length) return { t0: null, t1: null, quality: 'estimated' };
@@ -144,6 +150,35 @@ class DictationPolicy {
           t1: typeof last.t1 === 'number' ? last.t1 : (typeof first.t1 === 'number' ? first.t1 : null),
           quality: first.quality || 'estimated'
         };
+      };
+
+      const isRevertableKind = (entry) => Boolean(
+        entry &&
+        entry.raw &&
+        (entry.kind === 'punct' || entry.kind === 'break' || entry.kind === 'rule' || entry.kind === 'spell')
+      );
+
+      const findRecentRevertable = (targetWordHint = null, maxBack = MAX_DELAY_BACK) => {
+        let wordsScanned = 0;
+        let fallbackIdx = -1;
+        const hintLow = targetWordHint ? String(targetWordHint).toLowerCase().trim() : null;
+        for (let k = out.length - 1; k >= 0; k--) {
+          const entry = out[k];
+          if (!entry || entry.empty) continue;
+          if (isRevertableKind(entry)) {
+            if (hintLow) {
+              const rLow = String(entry.raw || '').toLowerCase();
+              const pLow = String(entry.phrase || '').toLowerCase();
+              if (rLow === hintLow || pLow === hintLow || rLow.includes(hintLow)) return k;
+            } else {
+              return k;
+            }
+            if (fallbackIdx === -1) fallbackIdx = k;
+          }
+          wordsScanned++;
+          if (wordsScanned >= maxBack) break;
+        }
+        return hintLow ? -1 : fallbackIdx;
       };
 
       const matchAt = (startIdx, ignoreDisabled = false) => {
@@ -177,22 +212,89 @@ class DictationPolicy {
         return null;
       };
 
+      const matchDelayedLiteralPhraseAt = (startIdx) => {
+        const toks = [];
+        for (let k = startIdx; k < Math.min(items.length, startIdx + 5); k++) {
+          if (items[k].empty) break;
+          toks.push(items[k].text.toLowerCase().replace(/[.,!?]+$/g, ''));
+        }
+        if (toks.length < 2) return null;
+        const joined4 = toks.slice(0, 4).join(' ');
+        const joined3 = toks.slice(0, 3).join(' ');
+        const joined2 = toks.slice(0, 2).join(' ');
+
+        const mTarget4 = joined4.match(/^(?:make|that)\s+(?:that\s+)?(comma|period|colon|semicolon|newline|paragraph)\s+(?:literal|literally)$/);
+        if (mTarget4) return { n: 4, hint: mTarget4[1] };
+
+        const mTarget3 = joined3.match(/^(?:that|the)\s+(comma|period|colon|semicolon|newline|paragraph)\s+(?:literal|literally)$/)
+          || joined3.match(/^(comma|period|colon|semicolon)\s+(?:was|is)\s+(?:literal|literally)$/);
+        if (mTarget3) return { n: 3, hint: mTarget3[1] };
+
+        if (/^(?:make\s+that|make\s+it|that\s+was|should\s+be|i\s+meant|write\s+that|say\s+that)\s+(?:literal|literally)$/.test(joined3)) {
+          return { n: 3, hint: null };
+        }
+        if (/^(?:meant|was|go)\s+(?:literal|literally)$/.test(joined2)) {
+          return { n: 2, hint: null };
+        }
+        return null;
+      };
+
       for (let i = 0; i < items.length;) {
         const it = items[i];
         if (it.empty) { out.push({ ...it, endIdx: it.idx, endSpan: it.spanId }); i++; continue; }
 
-        const isOccIgnored = Boolean(this.occurrenceOverrides && this.occurrenceOverrides.has(`${it.spanId}:${it.idx}`));
+        const occKey = `${it.spanId}:${it.idx}`;
+        const isOccIgnored = Boolean(this.occurrenceOverrides && this.occurrenceOverrides.has(occKey));
         const lower = it.text.toLowerCase();
         const isLiteralWord = lower === this.literalWord;
         const isLiterallyWord = lower === 'literally';
+
+        if (!isOccIgnored && this.literalEnabled) {
+          const dPhrase = matchDelayedLiteralPhraseAt(i);
+          if (dPhrase) {
+            const revIdx = findRecentRevertable(dPhrase.hint, MAX_DELAY_BACK);
+            if (revIdx !== -1) {
+              const target = out[revIdx];
+              const prevDisplay = target.kind === 'break' ? '¶' : target.text;
+              out[revIdx] = {
+                ...target,
+                text: target.raw,
+                kind: 'literal',
+                raw: target.raw,
+                phrase: null,
+                delayedTriggerKey: occKey
+              };
+              this._delayedReverts.push({
+                triggerKey: occKey,
+                triggerSpanId: it.spanId,
+                from: prevDisplay,
+                to: target.raw
+              });
+              i += dPhrase.n;
+              continue;
+            }
+          }
+        }
 
         if (!isOccIgnored && this.literalEnabled && (isLiteralWord || isLiterallyWord)) {
           const hasNext = i + 1 < items.length && !items[i + 1].empty;
           const nextLow = hasNext ? items[i + 1].text.toLowerCase() : '';
           const nextIsLiteral = hasNext && (nextLow === this.literalWord || nextLow === 'literally');
           const forwardHit = hasNext ? matchAt(i + 1, true) : null;
+          const prevOut = out.length ? out[out.length - 1] : null;
+          const prevIsRevertible = isRevertableKind(prevOut);
 
-          if (nextIsLiteral || forwardHit) {
+          const crossedSpan = Boolean(prevIsRevertible && prevOut.spanId !== it.spanId);
+          const sameSpanPeriodThenOtherPunct = Boolean(
+            prevIsRevertible &&
+            prevOut.kind === 'punct' &&
+            String(prevOut.raw || '').toLowerCase() === 'period' &&
+            forwardHit?.kind === 'punct' &&
+            forwardHit.phrase !== 'period'
+          );
+          const preferBackwardRevert = prevIsRevertible && (crossedSpan || sameSpanPeriodThenOtherPunct);
+
+          if (!preferBackwardRevert && (nextIsLiteral || forwardHit)) {
             const matchedN = nextIsLiteral ? 1 : forwardHit.n;
             const slice = items.slice(i + 1, i + 1 + matchedN);
             const litText = slice.map(s => s.text).join(' ');
@@ -208,8 +310,7 @@ class DictationPolicy {
             continue;
           }
 
-          const prevOut = out.length ? out[out.length - 1] : null;
-          if (prevOut && (prevOut.kind === 'punct' || prevOut.kind === 'break' || prevOut.kind === 'rule' || prevOut.kind === 'spell') && prevOut.raw) {
+          if (prevIsRevertible) {
             out.pop();
             out.push({
               text: prevOut.raw, kind: 'literal', raw: `${prevOut.raw} ${it.text}`, phrase: null,
@@ -220,6 +321,35 @@ class DictationPolicy {
             });
             i++;
             continue;
+          }
+
+          const hasNextInSameSpan = hasNext && items[i + 1].spanId === it.spanId;
+          const prevWord = prevOut && prevOut.text ? String(prevOut.text).toLowerCase().replace(/[^a-z']/g, '') : '';
+          const looksLikeProseAdjective = isLiteralWord && hasNextInSameSpan && ADJECTIVE_PRE.has(prevWord);
+          const looksLikeMidClauseLiterally = isLiterallyWord && hasNextInSameSpan;
+
+          if (!looksLikeProseAdjective && !looksLikeMidClauseLiterally) {
+            const revIdx = findRecentRevertable(null, MAX_DELAY_BACK);
+            if (revIdx !== -1) {
+              const target = out[revIdx];
+              const prevDisplay = target.kind === 'break' ? '¶' : target.text;
+              out[revIdx] = {
+                ...target,
+                text: target.raw,
+                kind: 'literal',
+                raw: target.raw,
+                phrase: null,
+                delayedTriggerKey: occKey
+              };
+              this._delayedReverts.push({
+                triggerKey: occKey,
+                triggerSpanId: it.spanId,
+                from: prevDisplay,
+                to: target.raw
+              });
+              i++;
+              continue;
+            }
           }
         }
 
@@ -275,24 +405,45 @@ class DictationPolicy {
       }
 
       const res = [];
-      const lastNonEmpty = () => {
-        for (let k = res.length - 1; k >= 0; k--) if (!res[k].empty) return res[k];
-        return null;
+      const lastNonEmptyIdx = () => {
+        for (let k = res.length - 1; k >= 0; k--) if (!res[k].empty) return k;
+        return -1;
       };
 
-      for (const it of out) {
+      for (let rawIt of out) {
+        let it = rawIt;
+        if (!it.empty && !it.kind && it.text) {
+          if (/^[.,!?;:]+$/.test(it.text) && it.text !== '...') {
+            const cleanP = it.text.replace(/([.,!?;:])\1+/g, '$1').slice(-1);
+            it = { ...it, kind: 'punct', text: cleanP };
+          } else if (/(^|[^.])\.\.$/.test(it.text)) {
+            it = { ...it, text: it.text.slice(0, -1) };
+          } else if (/([,;:]){2,}$/.test(it.text)) {
+            it = { ...it, text: it.text.replace(/([,;:]){2,}$/, '$1') };
+          }
+        }
+
         if (it.kind === 'punct') {
-          const prev = lastNonEmpty();
+          const pIdx = lastNonEmptyIdx();
+          const prev = pIdx !== -1 ? res[pIdx] : null;
           if (prev) {
             if (prev.kind === 'punct') {
-              if (prev.text === it.text || prev.jointPunct) {
+              const isIntentionalCombo = (prev.text === '?' && it.text === '!') || (prev.text === '!' && it.text === '?');
+              if (!isIntentionalCombo) {
                 prev.text = it.text;
                 prev.phrase = it.phrase;
                 prev.raw = it.raw;
+                prev.jointPunct = Boolean(it.jointPunct);
                 continue;
               }
             } else if (prev.kind !== 'break' && prev.kind !== 'literal' && /[.,!?;:]$/.test(prev.text || '')) {
-              prev.text = prev.text.replace(/[.,!?;:]+$/, '');
+              const isEllipsisKeep = prev.text.endsWith('...') && it.text !== '.';
+              if (!isEllipsisKeep) {
+                prev.text = prev.text.replace(/[.,!?;:]+$/, '');
+                if (!prev.text) {
+                  res.splice(pIdx, 1);
+                }
+              }
             }
           }
         }
@@ -304,7 +455,10 @@ class DictationPolicy {
         let carrier = it;
         if (j.punct && it.kind !== 'punct' && it.kind !== 'break') {
           if (it.kind !== 'literal' && /[.,!?;:]$/.test(it.text || '')) {
-            it.text = it.text.replace(/[.,!?;:]+$/, '');
+            const isEllipsisKeep = it.text.endsWith('...') && j.punct !== '.';
+            if (!isEllipsisKeep) {
+              it.text = it.text.replace(/[.,!?;:]+$/, '');
+            }
           }
           carrier = {
             text: j.punct, kind: 'punct', jointPunct: true, spanId: it.endSpan, endSpan: it.endSpan, idx: it.endIdx, endIdx: it.endIdx, phrase: null,
@@ -324,11 +478,14 @@ class DictationPolicy {
           else if (it.kind === 'punct') { if (/[.?!]/.test(it.text)) cap = true; }
           else {
             if (it.text === 'i') it.text = 'I';
+            const wordForce = (it.style && it.style.cap !== undefined) ? it.style.cap : null;
+            const effForce = wordForce !== null ? wordForce : force;
             if (it.text && it.caseMode !== 'exact') {
-              if (force === true || (force === null && cap)) it.text = it.text.charAt(0).toUpperCase() + it.text.slice(1);
-              else if (force === false && it.text !== 'I') it.text = it.text.charAt(0).toLowerCase() + it.text.slice(1);
+              if (effForce === true || (effForce === null && cap)) it.text = it.text.charAt(0).toUpperCase() + it.text.slice(1);
+              else if (effForce === false && it.text !== 'I') it.text = it.text.charAt(0).toLowerCase() + it.text.slice(1);
             }
-            cap = false; force = null;
+            cap = Boolean(it.text && /[.?!]$/.test(it.text) && !it.text.endsWith('...'));
+            force = null;
           }
           if (it._j && it._j.cap !== undefined) force = it._j.cap;
         }
@@ -336,21 +493,34 @@ class DictationPolicy {
       return res;
     }
   toText(items, opts = {}) {
-        let s = '', prev = null;
-        for (const it of items) {
-          if (it.empty) continue;
-          if (it.kind === 'break') { s = s.replace(/ +$/, '') + it.text; prev = it; continue; }
-          let txt = it.text;
-          if (opts.markdown && it.style && it.kind !== 'punct') {
-            if (it.style.bold && it.style.italic) txt = `***${txt}***`;
-            else if (it.style.bold) txt = `**${txt}**`;
-            else if (it.style.italic) txt = `*${txt}*`;
+      let s = '', prev = null;
+      for (const it of items) {
+        if (it.empty) continue;
+        if (it.kind === 'break') { s = s.replace(/ +$/, '') + it.text; prev = it; continue; }
+        let txt = it.text;
+        if (!txt) continue;
+        if (it.kind === 'punct') {
+          s = s.replace(/ +$/, '');
+          if (txt.length === 1 && /[.,!?;:]/.test(txt) && s.endsWith(txt) && !(txt === '.' && s.endsWith('..'))) {
+            prev = it;
+            continue;
           }
-          s += (DictationPolicy.needsSpace(prev, it) ? ' ' : '') + txt;
-          prev = it;
+          if (txt === '.' && /[.,!?;:]$/.test(s) && !s.endsWith('...')) {
+            s = s.slice(0, -1) + '.';
+            prev = it;
+            continue;
+          }
         }
-        return s;
+        if (opts.markdown && it.style && it.kind !== 'punct') {
+          if (it.style.bold && it.style.italic) txt = `***${txt}***`;
+          else if (it.style.bold) txt = `**${txt}**`;
+          else if (it.style.italic) txt = `*${txt}*`;
+        }
+        s += (DictationPolicy.needsSpace(prev, it) ? ' ' : '') + txt;
+        prev = it;
       }
+      return s;
+    }
   ignoreOccurrence(occKey, v = true) {
       if (!occKey) return;
       if (!this.occurrenceOverrides) this.occurrenceOverrides = new Set();

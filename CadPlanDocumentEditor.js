@@ -51,65 +51,75 @@ class CadPlanDocumentEditor {
   }
 
   static _resolveTargetMeta(dossier, pageId, fallbackClsName) {
-      const reader = globalThis._activeDocumentReader;
-      let cls = fallbackClsName;
-      if (!cls && reader && Array.isArray(reader.pages)) {
-        const pageObj = reader.pages.find(p => p.id === pageId);
-        const doc = pageObj?.docClass ? pageObj.docClass() : null;
-        if (doc && doc.name) cls = doc.name;
-      }
-
-      const pageClassMaps = {
-        Opus: {
-          overview: 'OpusOverviewContent', verification: 'OpusVerificationContent',
-          q1_cad: 'OpusQ1CadContent', q2_narrative: 'OpusQ2NarrativeContent',
-          q3_economics: 'OpusQ3EconomicsContent', q4_cockpit: 'OpusQ4CockpitContent',
-          strategy: 'OpusGrandStrategyContent'
-        },
-        HomeSetup: {
-          topology: 'HomeTopologyContent', network: 'HomeNetworkContent',
-          storage: 'HomeStorageContent', nodes: 'HomeNodesContent',
-          orchestration: 'HomeOrchestrationContent', secrets: 'HomeSecretsContent',
-          handoff: 'HomeHandoffContent', dictation: 'HomeDictationContent'
-        },
-        CadPlan: {
-          meta: 'CadPlanMetaContent', origins: 'CadOriginsContent', philosophy: 'AccuDrawPhilosophyContent',
-          accucad: 'AccuCadAuditContent', shortcuts: 'KeyCommandEngineContent', curvedrawer: 'CadCurveDrawerContent',
-          touchp2p: 'CadTouchP2PContent', demos: 'CadInteractiveDemoContent', ecosystem: 'CadLunoEcosystemContent',
-          architecture: 'CadArchitectureDecisionsContent', cadcraft: 'CadCraftIntegrationContent',
-          itwin: 'CadITwinParityContent', interview: 'CadVisionInterviewContent'
-        },
-        QuoraToys: {
-          studio: 'QuoraStudioContent', bookmarklet: 'QuoraBookmarkletContent', extension: 'QuoraExtensionContent',
-          archiver: 'QuoraArchiverContent', vision: 'QuoraVisionContent', architecture: 'QuoraArchitectureContent',
-          annotation: 'QuoraAnnotationContent'
-        },
-        EconomicsOfAutomation: {
-          dividend: 'ArticleContent', colony: 'ColonyContent', earth: 'EarthContent',
-          statusquo: 'KineticContent', doomer: 'DoomerContent', paradigms: 'ParadigmsContent',
-          objections: 'ObjectionsContent', gametheory: 'GameTheoryContent', rules: 'RulesContent',
-          'ai-rules': 'AiRulesContent'
-        },
-        situation: {
-          overview: 'OverviewPage', 'elder-advocacy': 'ElderAdvocacyPage', 'caretaker-bias': 'CaretakerBiasPage',
-          'ai-perspective': 'AiPerspectivePage', 'current-work': 'CurrentWorkPage', valuation: 'ValuationPage',
-          'court-filing': 'CourtFilingPage'
-        },
-        ValuationOfAccudraw: {
-          overview: 'ValuationOfAccudraw'
-        },
-        JobsAndAI: {
-          overview: 'JobsAndAI', thesis: 'ThesisPage', 'ai-perspective': 'AiPerspectivePage'
+        const reader = globalThis._activeDocumentReader;
+        let cls = fallbackClsName;
+        if (!cls && reader && Array.isArray(reader.pages)) {
+          const pageObj = reader.pages.find(p => p.id === pageId);
+          const doc = pageObj?.docClass ? pageObj.docClass() : null;
+          if (doc && doc.name) cls = doc.name;
         }
-      };
 
-      const resolvedCls = cls || pageClassMaps[dossier]?.[pageId] || `${pageId.charAt(0).toUpperCase() + pageId.slice(1)}Content`;
-      let file = `${dossier}/js/${resolvedCls}.js`;
-      if (dossier === 'QuoraToys' && resolvedCls.startsWith('Quora') && resolvedCls.endsWith('Content')) {
-        file = 'QuoraToys/js/QuoraToysContent.js';
+        const pageClassMaps = {
+          Luno: {
+            teleport_hub: 'LunoTeleportDocContent', teleport_spec: 'LunoTeleportSpecContent',
+            protocol_hub: 'LunoProtocolDocContent', workspace_tools: 'LunoToolsDocContent',
+            architecture_map: 'LunoArchitectureDocContent', next_handoff: 'LunoNextThreadHandoffContent',
+            unified_docs_plan: 'LunoUnifiedDocsPlan', reference_docs: 'LunoReferenceDocsContent'
+          },
+          Opus: {
+            overview: 'OpusOverviewContent', verification: 'OpusVerificationContent',
+            q1_cad: 'OpusQ1CadContent', q2_narrative: 'OpusQ2NarrativeContent',
+            q3_economics: 'OpusQ3EconomicsContent', q4_cockpit: 'OpusQ4CockpitContent',
+            strategy: 'OpusGrandStrategyContent'
+          },
+          HomeSetup: {
+            topology: 'HomeTopologyContent', network: 'HomeNetworkContent',
+            storage: 'HomeStorageContent', nodes: 'HomeNodesContent',
+            orchestration: 'HomeOrchestrationContent', secrets: 'HomeSecretsContent',
+            handoff: 'HomeHandoffContent', dictation: 'HomeDictationContent'
+          },
+          CadPlan: {
+            meta: 'CadPlanMetaContent', origins: 'CadOriginsContent', philosophy: 'AccuDrawPhilosophyContent',
+            accucad: 'AccuCadAuditContent', shortcuts: 'KeyCommandEngineContent', curvedrawer: 'CadCurveDrawerContent',
+            touchp2p: 'CadTouchP2PContent', demos: 'CadInteractiveDemoContent', ecosystem: 'CadLunoEcosystemContent',
+            architecture: 'CadArchitectureDecisionsContent', cadcraft: 'CadCraftIntegrationContent',
+            itwin: 'CadITwinParityContent', interview: 'CadVisionInterviewContent'
+          },
+          QuoraToys: {
+            studio: 'QuoraStudioContent', bookmarklet: 'QuoraBookmarkletContent', extension: 'QuoraExtensionContent',
+            archiver: 'QuoraArchiverContent', vision: 'QuoraVisionContent', architecture: 'QuoraArchitectureContent',
+            annotation: 'QuoraAnnotationContent'
+          },
+          EconomicsOfAutomation: {
+            dividend: 'ArticleContent', colony: 'ColonyContent', earth: 'EarthContent',
+            statusquo: 'KineticContent', doomer: 'DoomerContent', paradigms: 'ParadigmsContent',
+            objections: 'ObjectionsContent', gametheory: 'GameTheoryContent', rules: 'RulesContent',
+            'ai-rules': 'AiRulesContent'
+          },
+          situation: {
+            overview: 'OverviewPage', 'elder-advocacy': 'ElderAdvocacyPage', 'caretaker-bias': 'CaretakerBiasPage',
+            'ai-perspective': 'AiPerspectivePage', 'current-work': 'CurrentWorkPage', valuation: 'ValuationPage',
+            'court-filing': 'CourtFilingPage'
+          },
+          ValuationOfAccudraw: {
+            overview: 'ValuationOfAccudraw'
+          },
+          JobsAndAI: {
+            overview: 'JobsAndAI', thesis: 'ThesisPage', 'ai-perspective': 'AiPerspectivePage'
+          }
+        };
+
+        const resolvedCls = cls || pageClassMaps[dossier]?.[pageId] || `${pageId.charAt(0).toUpperCase() + pageId.slice(1)}Content`;
+        let file = `${dossier}/js/${resolvedCls}.js`;
+        if (dossier === 'Luno') {
+          if (resolvedCls === 'LunoUnifiedDocsPlan') file = 'Luno/docs/LunoUnifiedDocsPlan.js';
+          else if (resolvedCls === 'LunoReferenceDocsContent') file = 'Luno/docs/LunoReferenceDocsChapter.js';
+          else file = 'Luno/docs/LunoDocChapters.js';
+        } else if (dossier === 'QuoraToys' && resolvedCls.startsWith('Quora') && resolvedCls.endsWith('Content')) {
+          file = 'QuoraToys/js/QuoraToysContent.js';
+        }
+        return { cls: resolvedCls, file };
       }
-      return { cls: resolvedCls, file };
-    }
   static generateSurgicalPatches(dossierFilter = null) {
     const map = this.getOverridesMap();
     const keys = Object.keys(map);

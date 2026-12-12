@@ -3,34 +3,40 @@ class VideoPlayer {
   static allPlayers = [];
 
   constructor(options, callback) {
-    this.options = options; // { container, containerId, playerType, ... }
-    this.callback = callback || (() => {});
-    this.player = null; // YT.Player or HTMLVideoElement
+      this.options = options; // { container, containerId, playerType, ... }
+      this.callback = callback || (() => {});
+      this.player = null; // YT.Player or HTMLVideoElement
 
-    // THE FIX: Prioritize direct element reference, fall back to ID
-    if (options.container && options.container instanceof HTMLElement) {
-      this.container = options.container;
-    } else if (options.containerId) {
-      this.container = document.getElementById(options.containerId);
-    } else {
-      this.container = null;
+      // THE FIX: Prioritize direct element reference, fall back to ID
+      if (options.container && options.container instanceof HTMLElement) {
+        this.container = options.container;
+      } else if (options.containerId) {
+        this.container = document.getElementById(options.containerId);
+      } else {
+        this.container = null;
+      }
+
+      this.sacrificialElement = null; // For YouTube
+      this.isReady = false;
+
+      // Ad Guard State
+      this._expectedVideoId = VideoPlayer._extractYouTubeId(options.videoId);
+      this.isAdPlaying = false;
+      this._preAdTime = Number(options.startTime) || 0;
+      this._lastSongDuration = 0;
+      this._adWatcher = null;
+
+      // Accurate Time State
+      this.lastRealTime = 0;
+      this.lastSysTime = 0;
+      this.smoothingFactor =
+        options.smoothingFactor !== undefined ? options.smoothingFactor : 8;
+      this.playbackRate = 1;
+      this.resetTimeNextTick = false; // Flag to signal reset on next getAccurateTime
+
+      VideoPlayer.allPlayers.push(this); // Keep track if needed
+      this.initPlayer();
     }
-
-    this.sacrificialElement = null; // For YouTube
-    this.isReady = false;
-
-    // Accurate Time State
-    this.lastRealTime = 0;
-    this.lastSysTime = 0;
-    this.smoothingFactor =
-      options.smoothingFactor !== undefined ? options.smoothingFactor : 8;
-    this.playbackRate = 1;
-    this.resetTimeNextTick = false; // Flag to signal reset on next getAccurateTime
-
-    VideoPlayer.allPlayers.push(this); // Keep track if needed
-    this.initPlayer();
-  }
-
   initPlayer() {
       if (!this.container) {
         const id = this.options.containerId || '[No ID provided]';
@@ -202,6 +208,10 @@ class VideoPlayer {
             event.target.setVolume(desiredVol);
           }
         }
+        if (this._isYouTubeAdActive()) {
+          this.isAdPlaying = true;
+          this._startAdWatcher();
+        }
       } else if (this.options.playerType === 'html5' && this.player) {
         this.playbackRate = this.player.playbackRate;
         this.player.muted = desiredVol === 0;
@@ -209,48 +219,74 @@ class VideoPlayer {
       }
       this._startVolumeTracker();
       this._emitState({ type: 'ready', player: this, data: event });
-    }
-  onPlayerStateChange(event) {
-    if (!this.player) return;
-
-    const state = event.data;
-    let stateType = '';
-    let isPauseEvent = false;
-
-    var YT = YT || {};
-    const YT_PLAYING = YT?.PlayerState?.PLAYING ?? 1;
-    const YT_PAUSED = YT?.PlayerState?.PAUSED ?? 2;
-    const YT_ENDED = YT?.PlayerState?.ENDED ?? 0;
-    const YT_BUFFERING = YT?.PlayerState?.BUFFERING ?? 3;
-    const YT_CUED = YT?.PlayerState?.CUED ?? 5;
-
-    switch (state) {
-      case YT_PLAYING: stateType = 'play'; break;
-      case YT_PAUSED: stateType = 'pause'; isPauseEvent = true; break;
-      case YT_ENDED: stateType = 'end'; isPauseEvent = true; break;
-      case YT_BUFFERING: stateType = 'buffering'; isPauseEvent = true; break;
-      case YT_CUED: stateType = 'cue'; isPauseEvent = true; break;
-      case 'ended_manual':
-      case event.simulatedEnd ? YT_ENDED : -99:
-        stateType = 'end'; isPauseEvent = true; break;
-      default: stateType = 'unknown'; break;
-    }
-
-    if (stateType === 'unknown') return;
-
-    if (stateType === 'end' && this.options.playerType === 'youtube') {
-      if (this.player && typeof this.player.stopVideo === 'function') {
-        this.player.stopVideo();
+      if (this.isAdPlaying) {
+        this._emitState({ type: 'ad_start', player: this, data: event });
       }
     }
 
-    if (isPauseEvent) {
-      this.resetTimeNextTick = true;
+  onPlayerStateChange(event) {
+      if (!this.player) return;
+
+      const state = event.data;
+      let stateType = '';
+      let isPauseEvent = false;
+
+      const yt = window.YT || {};
+      const YT_PLAYING = yt?.PlayerState?.PLAYING ?? 1;
+      const YT_PAUSED = yt?.PlayerState?.PAUSED ?? 2;
+      const YT_ENDED = yt?.PlayerState?.ENDED ?? 0;
+      const YT_BUFFERING = yt?.PlayerState?.BUFFERING ?? 3;
+      const YT_CUED = yt?.PlayerState?.CUED ?? 5;
+
+      switch (state) {
+        case YT_PLAYING: stateType = 'play'; break;
+        case YT_PAUSED: stateType = 'pause'; isPauseEvent = true; break;
+        case YT_ENDED: stateType = 'end'; isPauseEvent = true; break;
+        case YT_BUFFERING: stateType = 'buffering'; isPauseEvent = true; break;
+        case YT_CUED: stateType = 'cue'; isPauseEvent = true; break;
+        case 'ended_manual':
+        case event.simulatedEnd ? YT_ENDED : -99:
+          stateType = 'end'; isPauseEvent = true; break;
+        default: stateType = 'unknown'; break;
+      }
+
+      if (stateType === 'unknown') return;
+
+      if (this.options.playerType === 'youtube') {
+        if (stateType === 'play') {
+          if (this._isYouTubeAdActive()) {
+            if (!this.isAdPlaying) {
+              this.isAdPlaying = true;
+              this.resetTimeNextTick = true;
+              this._startAdWatcher();
+              this._emitState({ type: 'ad_start', player: this, data: event });
+            }
+            return;
+          }
+          if (this.isAdPlaying) {
+            this.isAdPlaying = false;
+            this._stopAdWatcher();
+            this.resetAccurateTime();
+            this._emitState({ type: 'ad_end', player: this, data: event });
+          }
+        } else if (this.isAdPlaying) {
+          // Ignore ad end/buffering/pause transitions so we don't advance playlist or unfreeze early
+          return;
+        }
+      }
+
+      if (stateType === 'end' && this.options.playerType === 'youtube') {
+        if (this.player && typeof this.player.stopVideo === 'function') {
+          this.player.stopVideo();
+        }
+      }
+
+      if (isPauseEvent) {
+        this.resetTimeNextTick = true;
+      }
+
+      this._emitState({ type: stateType, player: this, data: event });
     }
-
-    this._emitState({ type: stateType, player: this, data: event });
-  }
-
   onPlayerPlaybackRateChange(event) {
     if (!this.player) return;
     const newRate = this.options.playerType === 'youtube' ? event.data : this.player.playbackRate;
@@ -266,111 +302,84 @@ class VideoPlayer {
   }
 
   getCurrentRawTime() {
-    if (!this.player || !this.isReady) return 0;
-    try {
-      if (this.options.playerType === 'youtube') {
-        // Check if player object and method exist
-        return this.player && typeof this.player.getCurrentTime === 'function'
-          ? this.player.getCurrentTime() || 0
-          : 0;
-      } else {
-        return this.player.currentTime || 0;
+      if (!this.player || !this.isReady) return 0;
+      if (this.isAdPlaying) return this._preAdTime || 0;
+      try {
+        if (this.options.playerType === 'youtube') {
+          const t = this.player && typeof this.player.getCurrentTime === 'function'
+            ? this.player.getCurrentTime() || 0
+            : 0;
+          if (this.isPlaying()) this._preAdTime = t;
+          return t;
+        } else {
+          return this.player.currentTime || 0;
+        }
+      } catch (e) {
+        if (this.player) {
+          console.warn('VideoPlayer: Error getting raw time', e);
+        }
+        return this.lastRealTime || 0;
       }
-    } catch (e) {
-      // Player might be destroyed or in a bad state
-      // Avoid logging excessively if destroyed
-      if (this.player) {
-        console.warn('VideoPlayer: Error getting raw time', e);
-      }
-      return this.lastRealTime || 0; // Return last known good time
     }
-  }
 
   getAccurateTime() {
-    let out = { time: 0, isReset: false };
-    // Return early if player is gone or not ready
-    if (!this.player || !this.isReady) {
-      // If player is gone, use last known time but signal reset?
-      if (!this.player && this.lastRealTime > 0) {
-        out.time = this.lastRealTime;
-        out.isReset = true; // Signal reset as state is invalid
+      let out = { time: 0, isReset: false };
+      if (this.isAdPlaying) {
+        out.time = this._preAdTime || 0;
+        out.isReset = true;
         return out;
       }
-      return out; // Otherwise return 0
-    }
+      if (!this.player || !this.isReady) {
+        if (!this.player && this.lastRealTime > 0) {
+          out.time = this.lastRealTime;
+          out.isReset = true;
+          return out;
+        }
+        return out;
+      }
 
-    const apiTime = this.getCurrentRawTime();
-    const sysTime = performance.now(); // Use performance.now() for higher resolution
-    let realTime;
+      const apiTime = this.getCurrentRawTime();
+      const sysTime = performance.now();
+      let realTime;
 
-    if (this.resetTimeNextTick) {
-      realTime = apiTime;
-      out.isReset = true;
-      this.resetTimeNextTick = false; // Consume the flag
-      // console.log("AccurateTime: Resetting to API time", apiTime.toFixed(3));
-    } else if (this.lastRealTime !== 0 && this.lastSysTime !== 0) {
-      // Ensure we have previous values
-      const elapsedSys = (sysTime - this.lastSysTime) / 1000.0; // seconds
-      // If system time jumped backward or forward significantly, reset
-      if (elapsedSys < -0.5 || elapsedSys > 5.0) {
+      if (this.resetTimeNextTick) {
         realTime = apiTime;
         out.isReset = true;
-        console.log(
-          `AccurateTime: Resetting due to system time jump: ${elapsedSys.toFixed(
-            3
-          )}s`
-        );
-      } else {
-        const elapsedVideoExpected = elapsedSys * this.playbackRate; // Rate applied correctly here
-        const estimatedTime = this.lastRealTime + elapsedVideoExpected;
-
-        // Check for large discrepancies (seek, buffer, pause/resume lag)
-        const apiDiff = Math.abs(apiTime - estimatedTime);
-        const tolerance = 0.5; // seconds tolerance - adjust if needed
-
-        // Reset if API time differs too much from prediction OR if API time jumped significantly on its own
-        const apiJump = Math.abs(apiTime - this.lastRealTime);
-        // Reset if diff > tolerance OR (api jumped significantly AND prediction is lagging)
-        // This helps catch up after buffering/lag where prediction might be slow
-        if (
-          apiDiff > tolerance ||
-          (apiJump > tolerance * 1.5 && apiTime > estimatedTime)
-        ) {
+        this.resetTimeNextTick = false;
+      } else if (this.lastRealTime !== 0 && this.lastSysTime !== 0) {
+        const elapsedSys = (sysTime - this.lastSysTime) / 1000.0;
+        if (elapsedSys < -0.5 || elapsedSys > 5.0) {
           realTime = apiTime;
           out.isReset = true;
-          // console.log(`AccurateTime: Resetting - Discrepancy. apiDiff=${apiDiff.toFixed(3)}, apiJump=${apiJump.toFixed(3)}, api=${apiTime.toFixed(3)}, est=${estimatedTime.toFixed(3)}`);
         } else {
-          // Smooth: Weighted average
-          realTime =
-            (estimatedTime * this.smoothingFactor + apiTime) /
-            (this.smoothingFactor + 1);
-
-          // Clamp time to known duration if available? Maybe not, can cause issues near end.
-          // const duration = this.getDuration();
-          // if (duration && realTime > duration) realTime = duration;
-          if (realTime < 0) realTime = 0; // Ensure non-negative time
+          const elapsedVideoExpected = elapsedSys * this.playbackRate;
+          const estimatedTime = this.lastRealTime + elapsedVideoExpected;
+          const apiDiff = Math.abs(apiTime - estimatedTime);
+          const tolerance = 0.5;
+          const apiJump = Math.abs(apiTime - this.lastRealTime);
+          if (
+            apiDiff > tolerance ||
+            (apiJump > tolerance * 1.5 && apiTime > estimatedTime)
+          ) {
+            realTime = apiTime;
+            out.isReset = true;
+          } else {
+            realTime =
+              (estimatedTime * this.smoothingFactor + apiTime) /
+              (this.smoothingFactor + 1);
+            if (realTime < 0) realTime = 0;
+          }
         }
+      } else {
+        realTime = apiTime;
+        out.isReset = true;
       }
-    } else {
-      // First time called or after a manual reset
-      realTime = apiTime;
-      out.isReset = true;
-      // console.log("AccurateTime: Initializing time", apiTime.toFixed(3));
+
+      this.lastSysTime = sysTime;
+      this.lastRealTime = realTime;
+      out.time = realTime;
+      return out;
     }
-
-    // Update state for next call
-    this.lastSysTime = sysTime;
-    this.lastRealTime = realTime;
-    out.time = realTime;
-
-    // Debug logging (optional)
-    // if (!out.isReset) {
-    //     console.log(`AccurateTime: api=${apiTime.toFixed(3)}, est=${(this.lastRealTime + ((performance.now() - this.lastSysTime)/1000.0*this.playbackRate)).toFixed(3)}, real=${realTime.toFixed(3)}`);
-    // }
-
-    return out;
-  }
-
   resetAccurateTime() {
     this.lastRealTime = 0;
     this.lastSysTime = 0;
@@ -378,47 +387,52 @@ class VideoPlayer {
   }
 
   loadVideo(videoId, startTime = 0) {
-    if (!this.isReady && this.options.playerType === 'youtube' && (!window.YT || !window.YT.Player)) {
-      window._ytApiReadyCallbacks.push(() => this.loadVideo(videoId, startTime));
-      VideoPlayer.ensureYouTubeApiReadyHandler();
-      return;
-    }
-    if (this.options.playerType === 'html5' && this.player && !this.isReady) {
-      const loadHandler = () => { this.loadVideo(videoId, startTime); };
-      this.player.addEventListener('loadedmetadata', loadHandler, { once: true });
-      return;
-    }
-    if (!this.player && !this.sacrificialElement) return;
-    if (this.options.playerType === 'youtube' && !this.player) {
-      window._ytApiReadyCallbacks.push(() => this.loadVideo(videoId, startTime));
-      VideoPlayer.ensureYouTubeApiReadyHandler();
-      return;
-    }
-
-    this.options.videoId = videoId;
-    this.options.startTime = startTime;
-    this.resetAccurateTime();
-
-    try {
-      if (this.options.playerType === 'youtube') {
-        if (this.player && typeof this.player.loadVideoById === 'function') {
-          this.player.loadVideoById({ videoId: videoId, startSeconds: startTime });
-        }
-      } else {
-        if (this.player) {
-          this.player.src = videoId;
-          this.player.load();
-          const metaListener = () => { if (this.player) this.player.currentTime = startTime; };
-          this.player.addEventListener('loadedmetadata', metaListener, { once: true });
-          this.player.pause();
-          this.onPlayerStateChange({ data: YT?.PlayerState?.PAUSED ?? 2, originalEvent: null });
-        }
+      if (!this.isReady && this.options.playerType === 'youtube' && (!window.YT || !window.YT.Player)) {
+        window._ytApiReadyCallbacks.push(() => this.loadVideo(videoId, startTime));
+        VideoPlayer.ensureYouTubeApiReadyHandler();
+        return;
       }
-    } catch (e) {
-      this.callback({ type: 'error', player: this, data: { message: 'Failed to load video', error: e } });
-    }
-  }
+      if (this.options.playerType === 'html5' && this.player && !this.isReady) {
+        const loadHandler = () => { this.loadVideo(videoId, startTime); };
+        this.player.addEventListener('loadedmetadata', loadHandler, { once: true });
+        return;
+      }
+      if (!this.player && !this.sacrificialElement) return;
+      if (this.options.playerType === 'youtube' && !this.player) {
+        window._ytApiReadyCallbacks.push(() => this.loadVideo(videoId, startTime));
+        VideoPlayer.ensureYouTubeApiReadyHandler();
+        return;
+      }
 
+      this.options.videoId = videoId;
+      this.options.startTime = startTime;
+      this._expectedVideoId = VideoPlayer._extractYouTubeId(videoId);
+      this.isAdPlaying = false;
+      this._preAdTime = Number(startTime) || 0;
+      this._lastSongDuration = 0;
+      this._stopAdWatcher();
+      this.resetAccurateTime();
+
+      try {
+        if (this.options.playerType === 'youtube') {
+          if (this.player && typeof this.player.loadVideoById === 'function') {
+            this.player.loadVideoById({ videoId: videoId, startSeconds: startTime });
+          }
+        } else {
+          if (this.player) {
+            this.player.src = videoId;
+            this.player.load();
+            const metaListener = () => { if (this.player) this.player.currentTime = startTime; };
+            this.player.addEventListener('loadedmetadata', metaListener, { once: true });
+            this.player.pause();
+            const ytPaused = window.YT?.PlayerState?.PAUSED ?? 2;
+            this.onPlayerStateChange({ data: ytPaused, originalEvent: null });
+          }
+        }
+      } catch (e) {
+        this.callback({ type: 'error', player: this, data: { message: 'Failed to load video', error: e } });
+      }
+    }
   play() {
     if (!this.player || !this.isReady) return;
     this.resetAccurateTime();
@@ -576,53 +590,41 @@ class VideoPlayer {
   }
 
   getDuration() {
-    if (!this.player || !this.isReady) return 0;
-    try {
-      if (this.options.playerType === 'youtube') {
-        if (this.player && typeof this.player.getDuration === 'function') {
-          return this.player.getDuration() || 0;
-        } else {
-          console.error(
-            'VideoPlayer: YT player missing or getDuration not ready.'
-          );
+      if (!this.player || !this.isReady) return 0;
+      if (this.isAdPlaying) return this._lastSongDuration || 0;
+      try {
+        if (this.options.playerType === 'youtube') {
+          if (this.player && typeof this.player.getDuration === 'function') {
+            const d = this.player.getDuration() || 0;
+            if (d > 0) this._lastSongDuration = d;
+            return d;
+          }
           return 0;
+        } else {
+          return Number.isFinite(this.player.duration) ? this.player.duration : 0;
         }
-      } else {
-        // HTML5
-        // duration can be NaN or Infinity before loadedmetadata
-        return Number.isFinite(this.player.duration) ? this.player.duration : 0;
+      } catch (e) {
+        return 0;
       }
-    } catch (e) {
-      console.error('VideoPlayer: Error getting duration', e);
-      return 0;
     }
-  }
 
   isPlaying() {
-    if (!this.player || !this.isReady) return false;
-    try {
-      if (this.options.playerType === 'youtube') {
-        if (this.player && typeof this.player.getPlayerState === 'function') {
-          const state = this.player.getPlayerState();
-          const YT_PLAYING = YT?.PlayerState?.PLAYING ?? 1;
-          return state === YT_PLAYING;
-        } else {
-          console.error(
-            'VideoPlayer: YT player missing or getPlayerState not ready.'
-          );
+      if (!this.player || !this.isReady || this.isAdPlaying) return false;
+      try {
+        if (this.options.playerType === 'youtube') {
+          if (this.player && typeof this.player.getPlayerState === 'function') {
+            const state = this.player.getPlayerState();
+            const YT_PLAYING = window.YT?.PlayerState?.PLAYING ?? 1;
+            return state === YT_PLAYING;
+          }
           return false;
+        } else {
+          return !(this.player.paused || this.player.ended);
         }
-      } else {
-        // HTML5
-        // Check both paused and ended states
-        return !(this.player.paused || this.player.ended);
+      } catch (e) {
+        return false;
       }
-    } catch (e) {
-      console.error('VideoPlayer: Error getting playing state', e);
-      return false;
     }
-  }
-
   getVideoDimensions() {
     if (!this.container) return { width: 0, height: 0, top: 0, left: 0 };
     const rect = this.container.getBoundingClientRect();
@@ -644,32 +646,32 @@ class VideoPlayer {
   }
 
   destroy() {
-    this._stopPausedPolling?.();
-    if (this._volPoller) {
-      clearInterval(this._volPoller);
-      this._volPoller = null;
+      this._stopPausedPolling?.();
+      this._stopAdWatcher?.();
+      if (this._volPoller) {
+        clearInterval(this._volPoller);
+        this._volPoller = null;
+      }
+      VideoPlayer.allPlayers = VideoPlayer.allPlayers.filter((p) => p !== this);
+      if (this.options.playerType === 'html5' && this.player && this._html5Listeners) {
+        this._html5Listeners.forEach(({ event, handler }) => {
+          this.player.removeEventListener(event, handler);
+        });
+        this._html5Listeners = [];
+      }
+      if (this.player && typeof this.player.destroy === 'function') {
+        try { this.player.destroy(); } catch (e) {}
+      }
+      if (this.container) {
+        this.container.innerHTML = '';
+      }
+      this.player = null;
+      this.container = null;
+      this.callback = () => {};
+      this.isReady = false;
+      this.isAdPlaying = false;
+      this.sacrificialElement = null;
     }
-    VideoPlayer.allPlayers = VideoPlayer.allPlayers.filter((p) => p !== this);
-    if (this.options.playerType === 'html5' && this.player && this._html5Listeners) {
-      this._html5Listeners.forEach(({ event, handler }) => {
-        this.player.removeEventListener(event, handler);
-      });
-      this._html5Listeners = [];
-    }
-    if (this.player && typeof this.player.destroy === 'function') {
-      try { this.player.destroy(); } catch (e) {}
-    }
-    if (this.container) {
-      this.container.innerHTML = '';
-    }
-    this.player = null;
-    this.container = null;
-    this.callback = () => {};
-    this.isReady = false;
-    this.sacrificialElement = null;
-  }
-
-
   initYoutubePlayer() {
     if (!this.container) return;
     if (this.player) return;
@@ -788,5 +790,80 @@ class VideoPlayer {
           this.expectedVolume = currentVol;
         }
       }, 1000);
+    }
+
+  static _extractYouTubeId(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const m = s.match(/(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*?[?&]v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+      if (m && m[1]) return m[1];
+      return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : s;
+    }
+
+  _isYouTubeAdActive() {
+      if (this.options.playerType !== 'youtube' || !this.player) return false;
+      try {
+        if (typeof this.player.getAdState === 'function') {
+          const adState = this.player.getAdState();
+          if (adState === 1 || adState === 2) return true;
+        }
+
+        const expected = this._expectedVideoId || VideoPlayer._extractYouTubeId(this.options.videoId);
+        if (!expected) return false;
+
+        const vd = typeof this.player.getVideoData === 'function' ? this.player.getVideoData() : null;
+        const vUrl = typeof this.player.getVideoUrl === 'function' ? String(this.player.getVideoUrl() || '') : '';
+
+        if (vd && typeof vd.video_id === 'string') {
+          const activeId = vd.video_id.trim();
+          if (activeId && activeId !== expected) return true;
+          if (activeId === expected) return false;
+        }
+
+        if (vUrl) {
+          const urlMatch = vUrl.match(/[?&]v=([A-Za-z0-9_-]{11})|\/embed\/([A-Za-z0-9_-]{11})/);
+          const urlId = urlMatch ? (urlMatch[1] || urlMatch[2]) : '';
+          if (urlId && urlId !== expected) return true;
+          if (urlId === expected) return false;
+        }
+
+        const ytPlaying = window.YT?.PlayerState?.PLAYING ?? 1;
+        const st = typeof this.player.getPlayerState === 'function' ? this.player.getPlayerState() : -1;
+        if (st === ytPlaying) {
+          const hasMissingMeta = !vd || !vd.video_id;
+          if (hasMissingMeta && !vUrl.includes(expected)) return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+  _startAdWatcher() {
+      if (this._adWatcher) return;
+      this._adWatcher = setInterval(() => {
+        if (!this.player || !this.isReady) {
+          this._stopAdWatcher();
+          return;
+        }
+        if (!this.isAdPlaying) {
+          this._stopAdWatcher();
+          return;
+        }
+        const ytPlaying = window.YT?.PlayerState?.PLAYING ?? 1;
+        const st = typeof this.player.getPlayerState === 'function' ? this.player.getPlayerState() : -1;
+        if (!this._isYouTubeAdActive() && st === ytPlaying) {
+          this.isAdPlaying = false;
+          this._stopAdWatcher();
+          this.resetAccurateTime();
+          this._emitState({ type: 'ad_end', player: this });
+          this._emitState({ type: 'play', player: this });
+        }
+      }, 150);
+    }
+
+  _stopAdWatcher() {
+      if (this._adWatcher) {
+        clearInterval(this._adWatcher);
+        this._adWatcher = null;
+      }
     }
 }
