@@ -72,18 +72,19 @@ class AccuDrawInput {
 
     this.renderText();
   }
+
   setValue(val) {
-      let displayVal = val;
-      if (typeof val === 'number') {
-        if (Math.abs(val) < 0.0001) displayVal = '0.0000';
-        else displayVal = val.toFixed(4);
+        let displayVal = val;
+        if (typeof val === 'number') {
+          const logic = this.parent?.accuDraw?.baseController?.accuDrawLogic;
+          const dec = this.name === 'angle' ? 1 : (logic?.unitDecimals ?? 4);
+          const eps = Math.pow(10, -dec) * 0.5;
+          if (Math.abs(val) < eps) displayVal = (0).toFixed(dec);
+          else displayVal = val.toFixed(dec);
+        }
+        this.currentValueStr = String(displayVal);
+        this.renderText();
       }
-      this.currentValueStr = displayVal.toString();
-
-      // ALWAYS run the renderer to guarantee the caret and offsets are synchronized on every browser paint tick
-      this.renderText();
-    }
-
   setFocusState(isFocused) {
       const s = this.outerElem.style;
       const c = this.color;

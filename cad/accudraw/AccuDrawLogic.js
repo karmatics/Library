@@ -1,165 +1,170 @@
 class AccuDrawLogic {
+
   constructor(baseController) {
-      this.baseController = baseController;
+        this.baseController = baseController;
 
-      this.active = true;
-      this.mode = 'rectangular'; // 'rectangular' | 'polar' | 'mixed'
-      this.origin = [0, 0, 0];
-      this.rotation = [
-        [1, 0, 0],
-        [0, 1, 0],
-        [0, 0, 1],
-      ];
+        this.active = true;
+        this.mode = 'rectangular'; // 'rectangular' | 'polar' | 'mixed'
+        this.origin = [0, 0, 0];
+        this.rotation = [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+        ];
 
-      // Axes state
-      this.currentAxis = 'x';
-      this.isLocked = { x: false, y: false, z: false, dist: false, angle: false };
-      this.lockedValues = { x: 0, y: 0, z: 0, dist: 0, angle: 0 };
+        // Unit scaling: 1 display unit = unitScale world units (e.g. mm => 0.001, in => 0.0254, m => 1)
+        this.unitLabel = 'm';
+        this.unitScale = 1.0;
+        this.unitDecimals = 4;
 
-      // Focus State
-      this.stickyFocus = false; // If true, mouse movement won't change the active axis
-      this.typingMouseAnchor = null; // Anchor for gesture detection during typing
+        // Axes state
+        this.currentAxis = 'x';
+        this.isLocked = { x: false, y: false, z: false, dist: false, angle: false };
+        this.lockedValues = { x: 0, y: 0, z: 0, dist: 0, angle: 0 };
 
-      // Tracking for directional input
-      this.lastLocalDelta = { x: 0, y: 0, z: 0 };
-      this.lastIndexedAxis = null;
+        // Focus State
+        this.stickyFocus = false;
+        this.typingMouseAnchor = null;
 
-      // Input state
-      this.inputBuffer = '';
-      this.inputActive = false;
+        // Tracking for directional input
+        this.lastLocalDelta = { x: 0, y: 0, z: 0 };
+        this.lastIndexedAxis = null;
 
-      this.contextStack = [];
-    }
+        // Input state
+        this.inputBuffer = '';
+        this.inputActive = false;
+
+        this.contextStack = [];
+      }
 
   onMotion(mousePoint, tentativePoint, indexedToAxis) {
-      if (!this.active) return;
+        if (!this.active) return;
 
-      const rawInput = tentativePoint || mousePoint;
-      if (!rawInput) return;
+        const rawInput = tentativePoint || mousePoint;
+        if (!rawInput) return;
 
-      const delta = [
-        rawInput[0] - this.origin[0],
-        rawInput[1] - this.origin[1],
-        rawInput[2] - this.origin[2],
-      ];
+        const delta = [
+          rawInput[0] - this.origin[0],
+          rawInput[1] - this.origin[1],
+          rawInput[2] - this.origin[2],
+        ];
 
-      const currentRotation = this.baseController.rotationMatrix || this.rotation;
+        const currentRotation = this.baseController.rotationMatrix || this.rotation;
 
-      const X = currentRotation[0];
-      const Y = currentRotation[1];
-      const Z = currentRotation[2];
+        const X = currentRotation[0];
+        const Y = currentRotation[1];
+        const Z = currentRotation[2];
 
-      const localX = delta[0] * X[0] + delta[1] * X[1] + delta[2] * X[2];
-      const localY = delta[0] * Y[0] + delta[1] * Y[1] + delta[2] * Y[2];
-      const localZ = delta[0] * Z[0] + delta[1] * Z[1] + delta[2] * Z[2];
+        const localX = delta[0] * X[0] + delta[1] * X[1] + delta[2] * X[2];
+        const localY = delta[0] * Y[0] + delta[1] * Y[1] + delta[2] * Y[2];
+        const localZ = delta[0] * Z[0] + delta[1] * Z[1] + delta[2] * Z[2];
 
-      const dist = Math.sqrt(localX * localX + localY * localY);
-      const angleRad = Math.atan2(localY, localX);
-      const angleDeg = (angleRad * 180) / Math.PI;
+        const dist = Math.sqrt(localX * localX + localY * localY);
+        const angleRad = Math.atan2(localY, localX);
+        const angleDeg = (angleRad * 180) / Math.PI;
 
-      this.lastLocalDelta = { x: localX, y: localY, z: localZ, angle: angleDeg, dist: dist };
-      this.lastIndexedAxis = indexedToAxis;
+        this.lastLocalDelta = { x: localX, y: localY, z: localZ, angle: angleDeg, dist: dist };
+        this.lastIndexedAxis = indexedToAxis;
 
-      // === SMART FOCUS LOGIC ===
-      if (!this.stickyFocus && !this.inputActive) {
-        let newAxis = this.currentAxis;
+        // === SMART FOCUS LOGIC ===
+        if (!this.stickyFocus && !this.inputActive) {
+          let newAxis = this.currentAxis;
 
-        if (this.mode === 'rectangular' || this.mode === 'mixed') {
-          let xAnchor = this.isLocked.x ? this.lockedValues.x : 0;
-          let yAnchor = this.isLocked.y ? this.lockedValues.y : 0;
+          if (this.mode === 'rectangular' || this.mode === 'mixed') {
+            let xAnchor = this.isLocked.x ? this.lockedValues.x : 0;
+            let yAnchor = this.isLocked.y ? this.lockedValues.y : 0;
 
-          let xPull = Math.abs(localX - xAnchor);
-          let yPull = Math.abs(localY - yAnchor);
+            let xPull = Math.abs(localX - xAnchor);
+            let yPull = Math.abs(localY - yAnchor);
 
-          if (xPull >= yPull) {
-            newAxis = 'x';
+            if (xPull >= yPull) {
+              newAxis = 'x';
+            } else {
+              newAxis = 'y';
+            }
+
+            if (newAxis !== this.currentAxis) {
+              this.currentAxis = newAxis;
+              if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+                this.baseController.accuDraw.ui.focusField(newAxis);
+              }
+            }
           } else {
-            newAxis = 'y';
+            if (this.isLocked.dist && !this.isLocked.angle)
+              this.currentAxis = 'angle';
+            else if (!this.isLocked.dist) this.currentAxis = 'dist';
+          }
+        }
+
+        // === GESTURE-BASED COMMIT ===
+        if (this.inputActive && this.typingMouseAnchor) {
+          const typingAxis = this.currentAxis;
+          let otherAxis = null;
+
+          if (this.mode === 'rectangular' || this.mode === 'mixed') {
+            if (typingAxis === 'x') otherAxis = 'y';
+            else if (typingAxis === 'y') otherAxis = 'x';
           }
 
-          if (newAxis !== this.currentAxis) {
-            this.currentAxis = newAxis;
-            if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-              this.baseController.accuDraw.ui.focusField(newAxis);
+          if (otherAxis) {
+            const otherNow = otherAxis === 'x' ? localX : localY;
+            const otherAnchor = this.typingMouseAnchor[otherAxis];
+            const typingNow = typingAxis === 'x' ? localX : localY;
+            const typingAnchor = this.typingMouseAnchor[typingAxis];
+
+            const otherDelta = Math.abs(otherNow - otherAnchor);
+            const typingDelta = Math.abs(typingNow - typingAnchor);
+
+            const markerSize = this.baseController.accuDraw
+              ? this.baseController.accuDraw.options.size
+              : 1;
+            const gestureThreshold = markerSize * 0.3;
+
+            if (otherDelta > gestureThreshold && otherDelta > typingDelta * 1.5) {
+              this.confirmInput();
+              this.currentAxis = otherAxis;
+              if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+                this.baseController.accuDraw.ui.focusField(otherAxis);
+              }
             }
           }
-        } else {
-          if (this.isLocked.dist && !this.isLocked.angle)
-            this.currentAxis = 'angle';
-          else if (!this.isLocked.dist) this.currentAxis = 'dist';
         }
-      }
 
-      // === GESTURE-BASED COMMIT ===
-      if (this.inputActive && this.typingMouseAnchor) {
-        const typingAxis = this.currentAxis;
-        let otherAxis = null;
+        // === PREPARE UI VALUES (in display units) ===
+        const uiValues = {};
+
+        const getUiVal = (axis, liveWorldVal) => {
+          if (this.inputActive && this.currentAxis === axis) {
+            return this.inputBuffer;
+          }
+          if (this.isLocked[axis]) return this.toDisplay(axis, this.lockedValues[axis]);
+          return this.toDisplay(axis, liveWorldVal);
+        };
 
         if (this.mode === 'rectangular' || this.mode === 'mixed') {
-          if (typingAxis === 'x') otherAxis = 'y';
-          else if (typingAxis === 'y') otherAxis = 'x';
+          uiValues.x = getUiVal('x', localX);
+          uiValues.y = getUiVal('y', localY);
         }
 
-        if (otherAxis) {
-          const otherNow = otherAxis === 'x' ? localX : localY;
-          const otherAnchor = this.typingMouseAnchor[otherAxis];
-          const typingNow = typingAxis === 'x' ? localX : localY;
-          const typingAnchor = this.typingMouseAnchor[typingAxis];
+        if (this.mode === 'polar' || this.mode === 'mixed') {
+          uiValues.dist = getUiVal('dist', dist);
+          uiValues.angle = getUiVal('angle', angleDeg);
+        }
 
-          const otherDelta = Math.abs(otherNow - otherAnchor);
-          const typingDelta = Math.abs(typingNow - typingAnchor);
+        uiValues.z = getUiVal('z', localZ);
 
-          const markerSize = this.baseController.accuDraw
-            ? this.baseController.accuDraw.options.size
-            : 1;
-          const gestureThreshold = markerSize * 0.3;
+        // === UPDATE UI ===
+        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+          this.baseController.accuDraw.ui.updateValues(uiValues);
+          this.baseController.accuDraw.ui.setSmartFocus(this.currentAxis);
 
-          if (otherDelta > gestureThreshold && otherDelta > typingDelta * 1.5) {
-            this.confirmInput();
-            this.currentAxis = otherAxis;
-            if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-              this.baseController.accuDraw.ui.focusField(otherAxis);
-            }
-          }
+          this.baseController.accuDraw.ui.setLocked('x', this.isLocked.x);
+          this.baseController.accuDraw.ui.setLocked('y', this.isLocked.y);
+          this.baseController.accuDraw.ui.setLocked('dist', this.isLocked.dist);
+          this.baseController.accuDraw.ui.setLocked('angle', this.isLocked.angle);
+          this.baseController.accuDraw.ui.setLocked('z', this.isLocked.z);
         }
       }
-
-      // === PREPARE UI VALUES ===
-      const uiValues = {};
-
-      const getUiVal = (axis, liveVal) => {
-        if (this.inputActive && this.currentAxis === axis) {
-          return this.inputBuffer;
-        }
-        if (this.isLocked[axis]) return this.lockedValues[axis];
-        return liveVal;
-      };
-
-      if (this.mode === 'rectangular' || this.mode === 'mixed') {
-        uiValues.x = getUiVal('x', localX);
-        uiValues.y = getUiVal('y', localY);
-      }
-
-      if (this.mode === 'polar' || this.mode === 'mixed') {
-        uiValues.dist = getUiVal('dist', dist);
-        uiValues.angle = getUiVal('angle', angleDeg);
-      }
-
-      uiValues.z = getUiVal('z', localZ);
-
-      // === UPDATE UI ===
-      if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-        this.baseController.accuDraw.ui.updateValues(uiValues);
-        this.baseController.accuDraw.ui.setSmartFocus(this.currentAxis);
-
-        this.baseController.accuDraw.ui.setLocked('x', this.isLocked.x);
-        this.baseController.accuDraw.ui.setLocked('y', this.isLocked.y);
-        this.baseController.accuDraw.ui.setLocked('dist', this.isLocked.dist);
-        this.baseController.accuDraw.ui.setLocked('angle', this.isLocked.angle);
-        this.baseController.accuDraw.ui.setLocked('z', this.isLocked.z);
-      }
-    }
-
   getConstrainedPoint(mousePoint, tentativePoint) {
     const rawInput = tentativePoint || mousePoint;
     if (!rawInput) return [0, 0, 0];
@@ -207,184 +212,126 @@ class AccuDrawLogic {
   }
 
   handleInput(char) {
-    if (!this.active) return false;
-    const diag = this.baseController.accuDrawDiagnostics;
+      if (!this.active) return false;
+      const diag = this.baseController.accuDrawDiagnostics;
 
-    if (char === 'Escape') {
-      const isLocked =
-        this.isLocked.x ||
-        this.isLocked.y ||
-        this.isLocked.dist ||
-        this.isLocked.angle ||
-        this.isLocked.z;
-      const isTyping = this.inputActive;
+      if (char === 'Escape') {
+        const isLocked =
+          this.isLocked.x ||
+          this.isLocked.y ||
+          this.isLocked.dist ||
+          this.isLocked.angle ||
+          this.isLocked.z;
+        const isTyping = this.inputActive;
 
-      if (isLocked || isTyping) {
-        if (diag)
-          diag.logEvent(
-            'escape',
-            'clear all locks' +
-              (isTyping ? ' + cancel typing "' + this.inputBuffer + '"' : '')
-          );
-        this.inputActive = false;
-        this.inputBuffer = '';
-        this.stickyFocus = false;
-        this.typingMouseAnchor = null;
-        this.isLocked.x = false;
-        this.isLocked.y = false;
-        this.isLocked.z = false;
-        this.isLocked.dist = false;
-        this.isLocked.angle = false;
-        this.updateUiLocks();
-        this.baseController.refreshMousePosition();
-        return true;
-      }
-      return false;
-    }
-
-    if (char === 'Tab') {
-      if (this.inputActive) {
-        if (diag)
-          diag.logEvent(
-            'tab',
-            'confirm "' +
-              this.inputBuffer +
-              '" on ' +
-              this.currentAxis +
-              ', then switch'
-          );
-        this.confirmInput();
-      }
-      this.stickyFocus = true;
-      this.typingMouseAnchor = null;
-      const prevAxis = this.currentAxis;
-      if (this.mode === 'rectangular') {
-        this.currentAxis = this.currentAxis === 'x' ? 'y' : 'x';
-      } else if (this.mode === 'polar') {
-        this.currentAxis = this.currentAxis === 'dist' ? 'angle' : 'dist';
-      } else {
-        const order = ['x', 'y', 'dist', 'angle'];
-        const idx = order.indexOf(this.currentAxis);
-        this.currentAxis = order[(idx + 1) % order.length];
-      }
-      if (diag) diag.logEvent('tab', prevAxis + ' → ' + this.currentAxis);
-      this.inputActive = false;
-      this.inputBuffer = '';
-      if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-        this.baseController.accuDraw.ui.focusField(this.currentAxis);
-      }
-      return true;
-    }
-
-    if (/[0-9.\-+]/.test(char)) {
-      if (!this.inputActive) {
-        this.inputBuffer = '';
-        this.inputActive = true;
-        this.stickyFocus = true;
-        this.typingMouseAnchor = { ...this.lastLocalDelta };
-        if (diag)
-          diag.logEvent(
-            'typing:start',
-            'axis=' +
-              this.currentAxis +
-              ' char="' +
-              char +
-              '" anchor=(' +
-              this.lastLocalDelta.x.toFixed(3) +
-              ',' +
-              this.lastLocalDelta.y.toFixed(3) +
-              ')'
-          );
-      }
-
-      this.inputBuffer += char;
-
-      let val = parseFloat(this.inputBuffer);
-      if (!isNaN(val)) {
-        // Apply iTwin-parity SmartKeyin directional inference
-        val = this.inferDirectionalSign(this.currentAxis, val);
-        this.lockedValues[this.currentAxis] = val;
-      } else {
-        if (this.inputBuffer !== '-' && this.inputBuffer !== '.') {
-          this.lockedValues[this.currentAxis] = 0;
-        }
-      }
-
-      this.isLocked[this.currentAxis] = true;
-
-      if (diag)
-        diag.logEvent(
-          'typing:char',
-          '"' +
-            this.inputBuffer +
-            '" → lock ' +
-            this.currentAxis +
-            '=' +
-            this.lockedValues[this.currentAxis]
-        );
-
-      if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-        this.baseController.accuDraw.ui.setLocked(this.currentAxis, true);
-        this.baseController.accuDraw.ui.updateValues({
-          [this.currentAxis]: this.inputBuffer,
-        });
-      }
-
-      if (this.baseController.refreshMousePosition) {
-        this.baseController.refreshMousePosition();
-      }
-      return true;
-    }
-
-    if (char === 'Backspace') {
-      if (this.inputActive) {
-        const prev = this.inputBuffer;
-        this.inputBuffer = this.inputBuffer.slice(0, -1);
-
-        if (this.inputBuffer.length === 0) {
+        if (isLocked || isTyping) {
           if (diag)
             diag.logEvent(
-              'typing:clear',
-              'backspaced from "' +
-                prev +
-                '" - cancel typing on ' +
-                this.currentAxis
+              'escape',
+              'clear all locks' +
+                (isTyping ? ' + cancel typing "' + this.inputBuffer + '"' : '')
             );
           this.inputActive = false;
+          this.inputBuffer = '';
           this.stickyFocus = false;
           this.typingMouseAnchor = null;
-          this.isLocked[this.currentAxis] = false;
-          this.lockedValues[this.currentAxis] = 0;
-        } else {
-          let val = parseFloat(this.inputBuffer);
-          if (!isNaN(val)) {
-            val = this.inferDirectionalSign(this.currentAxis, val);
-            this.lockedValues[this.currentAxis] = val;
-          } else {
-            this.lockedValues[this.currentAxis] = 0;
-          }
+          this.isLocked.x = false;
+          this.isLocked.y = false;
+          this.isLocked.z = false;
+          this.isLocked.dist = false;
+          this.isLocked.angle = false;
+          this.updateUiLocks();
+          this.baseController.refreshMousePosition();
+          return true;
+        }
+        return false;
+      }
+
+      if (char === 'Tab') {
+        if (this.inputActive) {
           if (diag)
             diag.logEvent(
-              'typing:backspace',
-              '"' +
-                prev +
-                '" → "' +
+              'tab',
+              'confirm "' +
                 this.inputBuffer +
-                '" lock=' +
-                this.lockedValues[this.currentAxis]
+                '" on ' +
+                this.currentAxis +
+                ', then switch'
+            );
+          this.confirmInput();
+        }
+        this.stickyFocus = true;
+        this.typingMouseAnchor = null;
+        const prevAxis = this.currentAxis;
+        if (this.mode === 'rectangular') {
+          this.currentAxis = this.currentAxis === 'x' ? 'y' : 'x';
+        } else if (this.mode === 'polar') {
+          this.currentAxis = this.currentAxis === 'dist' ? 'angle' : 'dist';
+        } else {
+          const order = ['x', 'y', 'dist', 'angle'];
+          const idx = order.indexOf(this.currentAxis);
+          this.currentAxis = order[(idx + 1) % order.length];
+        }
+        if (diag) diag.logEvent('tab', prevAxis + ' → ' + this.currentAxis);
+        this.inputActive = false;
+        this.inputBuffer = '';
+        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+          this.baseController.accuDraw.ui.focusField(this.currentAxis);
+        }
+        return true;
+      }
+
+      if (/[0-9.\-+]/.test(char)) {
+        if (!this.inputActive) {
+          this.inputBuffer = '';
+          this.inputActive = true;
+          this.stickyFocus = true;
+          this.typingMouseAnchor = { ...this.lastLocalDelta };
+          if (diag)
+            diag.logEvent(
+              'typing:start',
+              'axis=' +
+                this.currentAxis +
+                ' char="' +
+                char +
+                '" anchor=(' +
+                this.lastLocalDelta.x.toFixed(3) +
+                ',' +
+                this.lastLocalDelta.y.toFixed(3) +
+                ')'
             );
         }
 
-        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-          this.baseController.accuDraw.ui.updateValues({
-            [this.currentAxis]: this.inputActive
-              ? this.inputBuffer
-              : this.lastLocalDelta[this.currentAxis],
-          });
-          this.baseController.accuDraw.ui.setLocked(
-            this.currentAxis,
-            this.isLocked[this.currentAxis]
+        this.inputBuffer += char;
+
+        let val = parseFloat(this.inputBuffer);
+        if (!isNaN(val)) {
+          val = this.inferDirectionalSign(this.currentAxis, val);
+          this.lockedValues[this.currentAxis] = this.fromDisplay(this.currentAxis, val);
+        } else {
+          if (this.inputBuffer !== '-' && this.inputBuffer !== '.') {
+            this.lockedValues[this.currentAxis] = 0;
+          }
+        }
+
+        this.isLocked[this.currentAxis] = true;
+
+        if (diag)
+          diag.logEvent(
+            'typing:char',
+            '"' +
+              this.inputBuffer +
+              '" → lock ' +
+              this.currentAxis +
+              '=' +
+              this.lockedValues[this.currentAxis]
           );
+
+        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+          this.baseController.accuDraw.ui.setLocked(this.currentAxis, true);
+          this.baseController.accuDraw.ui.updateValues({
+            [this.currentAxis]: this.inputBuffer,
+          });
         }
 
         if (this.baseController.refreshMousePosition) {
@@ -392,63 +339,120 @@ class AccuDrawLogic {
         }
         return true;
       }
-    }
 
-    return false;
-  }
+      if (char === 'Backspace') {
+        if (this.inputActive) {
+          const prev = this.inputBuffer;
+          this.inputBuffer = this.inputBuffer.slice(0, -1);
+
+          if (this.inputBuffer.length === 0) {
+            if (diag)
+              diag.logEvent(
+                'typing:clear',
+                'backspaced from "' +
+                  prev +
+                  '" - cancel typing on ' +
+                  this.currentAxis
+              );
+            this.inputActive = false;
+            this.stickyFocus = false;
+            this.typingMouseAnchor = null;
+            this.isLocked[this.currentAxis] = false;
+            this.lockedValues[this.currentAxis] = 0;
+          } else {
+            let val = parseFloat(this.inputBuffer);
+            if (!isNaN(val)) {
+              val = this.inferDirectionalSign(this.currentAxis, val);
+              this.lockedValues[this.currentAxis] = this.fromDisplay(this.currentAxis, val);
+            } else {
+              this.lockedValues[this.currentAxis] = 0;
+            }
+            if (diag)
+              diag.logEvent(
+                'typing:backspace',
+                '"' +
+                  prev +
+                  '" → "' +
+                  this.inputBuffer +
+                  '" lock=' +
+                  this.lockedValues[this.currentAxis]
+              );
+          }
+
+          if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+            this.baseController.accuDraw.ui.updateValues({
+              [this.currentAxis]: this.inputActive
+                ? this.inputBuffer
+                : this.toDisplay(this.currentAxis, this.lastLocalDelta[this.currentAxis]),
+            });
+            this.baseController.accuDraw.ui.setLocked(
+              this.currentAxis,
+              this.isLocked[this.currentAxis]
+            );
+          }
+
+          if (this.baseController.refreshMousePosition) {
+            this.baseController.refreshMousePosition();
+          }
+          return true;
+        }
+      }
+
+      return false;
+    }
 
   confirmInput() {
-      const diag = this.baseController.accuDrawDiagnostics;
-      const axis = this.currentAxis;
-      const val = parseFloat(this.lockedValues[axis]);
+        const diag = this.baseController.accuDrawDiagnostics;
+        const axis = this.currentAxis;
+        const val = parseFloat(this.lockedValues[axis]);
 
-      if (diag)
-        diag.logEvent(
-          'confirm',
-          'axis=' +
-            axis +
-            ' val=' +
-            (isNaN(val) ? 'NaN' : val.toFixed(4)) +
-            ' buffer="' +
-            this.inputBuffer +
-            '"'
-        );
+        if (diag)
+          diag.logEvent(
+            'confirm',
+            'axis=' +
+              axis +
+              ' val=' +
+              (isNaN(val) ? 'NaN' : val.toFixed(4)) +
+              ' buffer="' +
+              this.inputBuffer +
+              '"'
+          );
 
-      this.inputActive = false;
-      this.stickyFocus = false;
-      this.typingMouseAnchor = null;
-      this.inputBuffer = '';
+        this.inputActive = false;
+        this.stickyFocus = false;
+        this.typingMouseAnchor = null;
+        this.inputBuffer = '';
 
-      if (!isNaN(val)) {
-        this.lockedValues[axis] = val;
-        this.isLocked[axis] = true;
+        if (!isNaN(val)) {
+          this.lockedValues[axis] = val;
+          this.isLocked[axis] = true;
 
-        if (!this.valueHistory) {
-          this.valueHistory = { x: [], y: [], z: [], dist: [], angle: [] };
-        }
-        if (!this.valueHistory[axis]) {
-          this.valueHistory[axis] = [];
-        }
-        if (this.valueHistory[axis][0] !== val) {
-          this.valueHistory[axis].unshift(val);
-          if (this.valueHistory[axis].length > 20) {
-            this.valueHistory[axis].pop();
+          if (!this.valueHistory) {
+            this.valueHistory = { x: [], y: [], z: [], dist: [], angle: [] };
           }
+          if (!this.valueHistory[axis]) {
+            this.valueHistory[axis] = [];
+          }
+          if (this.valueHistory[axis][0] !== val) {
+            this.valueHistory[axis].unshift(val);
+            if (this.valueHistory[axis].length > 20) {
+              this.valueHistory[axis].pop();
+            }
+          }
+          if (!this.historyIndex) this.historyIndex = {};
+          this.historyIndex[axis] = -1;
         }
-        if (!this.historyIndex) this.historyIndex = {};
-        this.historyIndex[axis] = -1;
-      }
-      this.updateUiLocks();
+        this.updateUiLocks();
 
-      if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-        this.baseController.accuDraw.ui.updateValues({
-          [axis]: this.lockedValues[axis],
-        });
+        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+          this.baseController.accuDraw.ui.updateValues({
+            [axis]: this.toDisplay(axis, this.lockedValues[axis]),
+          });
+        }
+        if (this.baseController.refreshMousePosition) {
+          this.baseController.refreshMousePosition();
+        }
       }
-      if (this.baseController.refreshMousePosition) {
-        this.baseController.refreshMousePosition();
-      }
-    }
   toggleLock(axis) {
     if (this.mode === 'rectangular' && (axis === 'dist' || axis === 'angle'))
       return;
@@ -590,41 +594,33 @@ class AccuDrawLogic {
   }
 
   onUiValueChange(axis, valueStr) {
-    // Called only from direct DOM interaction (user clicked the field and typed).
-    // Sets up the same typing session as handleInput but driven from the DOM side.
-    this.currentAxis = axis;
-    this.inputActive = true;
-    this.inputBuffer = valueStr;
-    this.stickyFocus = true;
+      this.currentAxis = axis;
+      this.inputActive = true;
+      this.inputBuffer = valueStr;
+      this.stickyFocus = true;
 
-    if (!this.typingMouseAnchor) {
-      this.typingMouseAnchor = { ...this.lastLocalDelta };
-    }
+      if (!this.typingMouseAnchor) {
+        this.typingMouseAnchor = { ...this.lastLocalDelta };
+      }
 
-    let val = parseFloat(valueStr);
-    if (!isNaN(val)) {
-      if (this.mode === 'rectangular') {
-        const delta =
-          axis === 'x' ? this.lastLocalDelta.x : this.lastLocalDelta.y;
-        if (val > 0 && delta < 0) {
-          val = -val;
+      let val = parseFloat(valueStr);
+      if (!isNaN(val)) {
+        val = this.inferDirectionalSign(axis, val);
+        this.lockedValues[axis] = this.fromDisplay(axis, val);
+      } else {
+        if (valueStr !== '-' && valueStr !== '.') {
+          this.lockedValues[axis] = 0;
         }
       }
-      this.lockedValues[axis] = val;
-    } else {
-      if (valueStr !== '-' && valueStr !== '.') {
-        this.lockedValues[axis] = 0;
+      this.isLocked[axis] = true;
+      if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+        this.baseController.accuDraw.ui.setLocked(axis, true);
+        this.baseController.accuDraw.ui.updateValues({ [axis]: valueStr });
+      }
+      if (this.baseController.refreshMousePosition) {
+        this.baseController.refreshMousePosition();
       }
     }
-    this.isLocked[axis] = true;
-    if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-      this.baseController.accuDraw.ui.setLocked(axis, true);
-    }
-    if (this.baseController.refreshMousePosition) {
-      this.baseController.refreshMousePosition();
-    }
-  }
-
   notifyExplicitEdit(axis, currentValue) {
     if (!this.inputActive) {
       this.inputActive = true;
@@ -726,46 +722,88 @@ class AccuDrawLogic {
   }
 
   cycleValueHistory(axis, direction = 1) {
-    // Direct parity with Bentley AccuDrawTool.ts: choosePreviousValue / chooseNextValue
-    // Cycles the ring buffer of previously confirmed values on this specific axis.
-    if (!this.valueHistory || !this.valueHistory[axis] || this.valueHistory[axis].length === 0) {
-      return false;
-    }
-
-    const history = this.valueHistory[axis];
-    if (!this.historyIndex) this.historyIndex = {};
-    if (this.historyIndex[axis] === undefined) this.historyIndex[axis] = -1;
-
-    let nextIdx = this.historyIndex[axis] + direction;
-    if (nextIdx < 0) nextIdx = history.length - 1;
-    if (nextIdx >= history.length) nextIdx = 0;
-
-    this.historyIndex[axis] = nextIdx;
-    const recalledVal = history[nextIdx];
-
-    this.inputActive = true;
-    this.stickyFocus = true;
-    this.inputBuffer = recalledVal.toString();
-    this.lockedValues[axis] = recalledVal;
-    this.isLocked[axis] = true;
-
-    const diag = this.baseController.accuDrawDiagnostics;
-    if (diag) {
-      diag.logEvent('valueHistory:cycle', `${axis} [${nextIdx + 1}/${history.length}] = ${recalledVal}`);
-    }
-
-    if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-      this.baseController.accuDraw.ui.setLocked(axis, true);
-      this.baseController.accuDraw.ui.updateValues({ [axis]: this.inputBuffer });
-      const input = this.baseController.accuDraw.ui.inputs?.find(i => i.name === axis);
-      if (input) {
-        input.caretIndex = this.inputBuffer.length;
-        input.renderText();
+      if (!this.valueHistory || !this.valueHistory[axis] || this.valueHistory[axis].length === 0) {
+        return false;
       }
+
+      const history = this.valueHistory[axis];
+      if (!this.historyIndex) this.historyIndex = {};
+      if (this.historyIndex[axis] === undefined) this.historyIndex[axis] = -1;
+
+      let nextIdx = this.historyIndex[axis] + direction;
+      if (nextIdx < 0) nextIdx = history.length - 1;
+      if (nextIdx >= history.length) nextIdx = 0;
+
+      this.historyIndex[axis] = nextIdx;
+      const recalledWorldVal = history[nextIdx];
+      const displayVal = this.toDisplay(axis, recalledWorldVal);
+      const displayStr = Number(displayVal.toFixed(axis === 'angle' ? 1 : (this.unitDecimals || 3))).toString();
+
+      this.inputActive = true;
+      this.stickyFocus = true;
+      this.inputBuffer = displayStr;
+      this.lockedValues[axis] = recalledWorldVal;
+      this.isLocked[axis] = true;
+
+      const diag = this.baseController.accuDrawDiagnostics;
+      if (diag) {
+        diag.logEvent('valueHistory:cycle', `${axis} [${nextIdx + 1}/${history.length}] = ${displayStr}`);
+      }
+
+      if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+        this.baseController.accuDraw.ui.setLocked(axis, true);
+        this.baseController.accuDraw.ui.updateValues({ [axis]: this.inputBuffer });
+        const input = this.baseController.accuDraw.ui.inputs?.find(i => i.name === axis);
+        if (input) {
+          input.caretIndex = this.inputBuffer.length;
+          input.renderText();
+        }
+      }
+
+      this.baseController.refreshMousePosition();
+      return true;
+    }
+  setUnits(unitSpec = 'm') {
+      if (unitSpec && typeof unitSpec === 'object' && typeof unitSpec.scale === 'number') {
+        this.unitLabel = unitSpec.label || 'm';
+        this.unitScale = Math.max(1e-6, unitSpec.scale);
+        this.unitDecimals = typeof unitSpec.decimals === 'number' ? unitSpec.decimals : (this.unitScale <= 0.002 ? 2 : 3);
+      } else {
+        const u = String(unitSpec || 'm').toLowerCase();
+        if (u === 'mm' || u === 'millimeters') {
+          this.unitLabel = 'mm';
+          this.unitScale = 0.001;
+          this.unitDecimals = 2;
+        } else if (u === 'cm' || u === 'centimeters') {
+          this.unitLabel = 'cm';
+          this.unitScale = 0.01;
+          this.unitDecimals = 2;
+        } else if (u === 'in' || u === 'inch' || u === 'inches') {
+          this.unitLabel = 'in';
+          this.unitScale = 0.0254;
+          this.unitDecimals = 3;
+        } else {
+          this.unitLabel = 'm';
+          this.unitScale = 1.0;
+          this.unitDecimals = 4;
+        }
+      }
+      if (this.baseController?.accuDraw?.ui && typeof this.baseController.accuDraw.ui.setUnitLabel === 'function') {
+        this.baseController.accuDraw.ui.setUnitLabel(this.unitLabel, this.unitDecimals);
+      }
+      return { label: this.unitLabel, scale: this.unitScale, decimals: this.unitDecimals };
     }
 
-    this.baseController.refreshMousePosition();
-    return true;
-  }
+  toDisplay(axis, worldVal) {
+      if (typeof worldVal !== 'number' || !isFinite(worldVal)) return 0;
+      if (axis === 'angle') return worldVal;
+      return worldVal / (this.unitScale || 1.0);
+    }
+
+  fromDisplay(axis, displayVal) {
+      if (typeof displayVal !== 'number' || !isFinite(displayVal)) return 0;
+      if (axis === 'angle') return displayVal;
+      return displayVal * (this.unitScale || 1.0);
+    }
 }
 

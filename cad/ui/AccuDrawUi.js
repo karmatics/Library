@@ -400,4 +400,23 @@ class AccuDrawUi {
       // Force view refresh to update coordinate guides
       this.accuDraw.baseController.refreshMousePosition();
     }
+
+  setUnitLabel(unitLabel = 'm') {
+        this.unitLabel = unitLabel || 'm';
+        this._refreshTitleText();
+      }
+
+  setIndexEnabled(enabled) {
+        this._indexEnabled = Boolean(enabled);
+        this._refreshTitleText();
+      }
+
+  _refreshTitleText() {
+        const titleEl = this.draggerBox?.querySelector('.accudrawTitle');
+        if (!titleEl) return;
+        const u = this.unitLabel || 'm';
+        const base = u === 'm' ? 'accudraw' : `accudraw (${u})`;
+        titleEl.textContent = this._indexEnabled === false ? `${base} [NO INDEX]` : base;
+        titleEl.style.color = this._indexEnabled === false ? '#fbbf24' : '#bbb';
+      }
 }

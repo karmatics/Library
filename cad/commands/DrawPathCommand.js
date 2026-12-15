@@ -6,58 +6,64 @@ class DrawPathCommand {
       'DrawPathCommand initialized. Left-click to add points. Right-click (or Escape) to finalize.'
     );
   }
+
   onMouseDown(data) {
-    const { point, event } = data;
-    if (event.button !== 0 || !point) return;
+      const { point, event } = data;
+      if (event.button !== 0 || !point) return;
 
-    if (this.base.floatingOrigin) this.base.setOrigin(point);
+      if (this.base.floatingOrigin) this.base.setOrigin(point);
 
-    if (!this.tempElement) {
-      this.tempElement = new PathElement();
-      this.tempElement.isTemporary = true;
+      if (!this.tempElement) {
+        this.tempElement = new PathElement();
+        this.tempElement.isTemporary = true;
+        this.tempElement.color = this.base.currentColor
+          ? parseInt(this.base.currentColor.replace('#', ''), 16)
+          : 0xff0000;
+        this.tempElement.lineWidth = this.base.lineWidth || 4;
+        this.base.cadElements.push(this.tempElement);
+      }
+
+      const compassSize = this.base.accuDraw?.options?.size || 1.0;
+      const closeThreshold = Math.min(0.05, Math.max(0.0015, compassSize * 0.08));
+      const defaultRadius = this.base.commandControlValue !== undefined
+        ? this.base.commandControlValue
+        : 0;
+
+      const newVertex = {
+        point: [...point],
+        radius: defaultRadius,
+        tentative: false,
+      };
+
+      if (this.tempElement.vertices.length >= 2) {
+        const firstVertex = this.tempElement.vertices[0];
+        const dx = point[0] - firstVertex.point[0];
+        const dy = point[1] - firstVertex.point[1];
+        const dz = (point[2] || 0) - (firstVertex.point[2] || 0);
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        if (distance <= closeThreshold) {
+          this.tempElement.closed = true;
+          this.updatePermanentGeometry();
+          this.reset();
+          return;
+        }
+      }
+
+      this.tempElement.vertices.push(newVertex);
+      this.tempElement.points.push([...point]);
       this.tempElement.color = this.base.currentColor
         ? parseInt(this.base.currentColor.replace('#', ''), 16)
         : 0xff0000;
       this.tempElement.lineWidth = this.base.lineWidth || 4;
-      this.base.cadElements.push(this.tempElement);
-    }
+      this.updatePermanentGeometry();
 
-    const newVertex = {
-      point: [...point],
-      radius: this.base.commandControlValue || 0,
-      tentative: false,
-    };
-
-    if (this.tempElement.vertices.length >= 2) {
-      const firstVertex = this.tempElement.vertices[0];
-      const dx = point[0] - firstVertex.point[0];
-      const dy = point[1] - firstVertex.point[1];
-      const dz = (point[2] || 0) - (firstVertex.point[2] || 0);
-      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-      if (distance <= 0.05) {
-        this.tempElement.closed = true;
-        this.updatePermanentGeometry();
-        this.reset();
-        return;
+      if (this.previewShape) {
+        this.base.view.scene.remove(this.previewShape);
+        this.disposeObject(this.previewShape);
+        this.previewShape = null;
       }
     }
-
-    this.tempElement.vertices.push(newVertex);
-    this.tempElement.points.push([...point]);
-    this.tempElement.color = this.base.currentColor
-      ? parseInt(this.base.currentColor.replace('#', ''), 16)
-      : 0xff0000;
-    this.tempElement.lineWidth = this.base.lineWidth || 4;
-    this.updatePermanentGeometry();
-
-    if (this.previewShape) {
-      this.base.view.scene.remove(this.previewShape);
-      this.disposeObject(this.previewShape);
-      this.previewShape = null;
-    }
-  }
-
   onMouseMove(data) {
     const { point } = data;
     if (point && this.tempElement?.vertices.length)
@@ -137,78 +143,78 @@ class DrawPathCommand {
   }
 
   updatePreviewShape(previewPoint) {
-      if (!this.tempElement?.vertices.length) return;
-      if (this.previewShape) {
-        this.base.view.scene.remove(this.previewShape);
-        this.disposeObject(this.previewShape);
-      }
-      this.tempElement.color = this.base.currentColor
-        ? parseInt(this.base.currentColor.replace('#', ''), 16)
-        : 0xff0000;
-      this.tempElement.lineWidth = this.base.lineWidth || 4;
-      
-      // Temporarily hide the sharp permanent segments while drawing rounded previews
-      if (this.tempElement.threejsObject) {
-        this.tempElement.threejsObject.visible = false;
-      }
-
-      const vertices = [...this.tempElement.vertices];
-      const firstVertex = vertices[0];
-      const previewVertex = {
-        point: [...previewPoint],
-        radius: this.base.commandControlValue || 0,
-        tentative: true,
-      };
-      const distance = Math.sqrt(
-        Math.pow(previewPoint[0] - firstVertex.point[0], 2) +
-          Math.pow(previewPoint[1] - firstVertex.point[1], 2) +
-          Math.pow((previewPoint[2] || 0) - (firstVertex.point[2] || 0), 2)
-      );
-      const shouldClose = distance <= 0.05 && vertices.length >= 2;
-      if (vertices.length >= 1 && this.tempElement.isTemporary) {
-        vertices[vertices.length - 1].radius = this.base.commandControlValue || 0;
-      }
-
-      let finalPoints;
-      if (shouldClose) {
-        const tempVertices = [...vertices, { ...firstVertex, radius: 0 }];
-        finalPoints = this.generateFinalPoints(tempVertices, true);
-        const group = new THREE.Group();
-        if (finalPoints.length >= 3) {
-          const shape = new THREE.Shape(
-            finalPoints.map((p) => new THREE.Vector2(p[0], p[1]))
-          );
-          const fillGeometry = new THREE.ShapeGeometry(shape);
-          const fillMaterial = new THREE.MeshPhongMaterial({
-            color: this.tempElement.color,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: 0.3,
-            emissive: this.tempElement.color,
-            emissiveIntensity: 0.1,
-          });
-          group.add(new THREE.Mesh(fillGeometry, fillMaterial));
+        if (!this.tempElement?.vertices.length) return;
+        if (this.previewShape) {
+          this.base.view.scene.remove(this.previewShape);
+          this.disposeObject(this.previewShape);
         }
-        const outlineGeometry = this.createLineGeometry(finalPoints);
-        const outlineMaterial = this.createLineMaterial(
-          this.tempElement.color,
-          this.tempElement.lineWidth
-        );
-        group.add(new Line2(outlineGeometry, outlineMaterial));
-        this.previewShape = group;
-      } else {
-        const tempVertices = [...vertices, previewVertex];
-        finalPoints = this.generateFinalPoints(tempVertices, false);
-        const geometry = this.createLineGeometry(finalPoints);
-        const material = this.createLineMaterial(
-          this.tempElement.color,
-          this.tempElement.lineWidth
-        );
-        this.previewShape = new Line2(geometry, material);
-      }
-      this.base.view.scene.add(this.previewShape);
-    }
+        this.tempElement.color = this.base.currentColor
+          ? parseInt(this.base.currentColor.replace('#', ''), 16)
+          : 0xff0000;
+        this.tempElement.lineWidth = this.base.lineWidth || 4;
 
+        if (this.tempElement.threejsObject) {
+          this.tempElement.threejsObject.visible = false;
+        }
+
+        const vertices = [...this.tempElement.vertices];
+        const firstVertex = vertices[0];
+        const previewVertex = {
+          point: [...previewPoint],
+          radius: this.base.commandControlValue || 0,
+          tentative: true,
+        };
+        const compassSize = this.base.accuDraw?.options?.size || 1.0;
+        const closeThreshold = Math.min(0.05, Math.max(0.0015, compassSize * 0.08));
+        const distance = Math.sqrt(
+          Math.pow(previewPoint[0] - firstVertex.point[0], 2) +
+            Math.pow(previewPoint[1] - firstVertex.point[1], 2) +
+            Math.pow((previewPoint[2] || 0) - (firstVertex.point[2] || 0), 2)
+        );
+        const shouldClose = distance <= closeThreshold && vertices.length >= 2;
+        if (vertices.length >= 1 && this.tempElement.isTemporary) {
+          vertices[vertices.length - 1].radius = this.base.commandControlValue || 0;
+        }
+
+        let finalPoints;
+        if (shouldClose) {
+          const tempVertices = [...vertices, { ...firstVertex, radius: 0 }];
+          finalPoints = this.generateFinalPoints(tempVertices, true);
+          const group = new THREE.Group();
+          if (finalPoints.length >= 3) {
+            const shape = new THREE.Shape(
+              finalPoints.map((p) => new THREE.Vector2(p[0], p[1]))
+            );
+            const fillGeometry = new THREE.ShapeGeometry(shape);
+            const fillMaterial = new THREE.MeshPhongMaterial({
+              color: this.tempElement.color,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.3,
+              emissive: this.tempElement.color,
+              emissiveIntensity: 0.1,
+            });
+            group.add(new THREE.Mesh(fillGeometry, fillMaterial));
+          }
+          const outlineGeometry = this.createLineGeometry(finalPoints);
+          const outlineMaterial = this.createLineMaterial(
+            this.tempElement.color,
+            this.tempElement.lineWidth
+          );
+          group.add(new Line2(outlineGeometry, outlineMaterial));
+          this.previewShape = group;
+        } else {
+          const tempVertices = [...vertices, previewVertex];
+          finalPoints = this.generateFinalPoints(tempVertices, false);
+          const geometry = this.createLineGeometry(finalPoints);
+          const material = this.createLineMaterial(
+            this.tempElement.color,
+            this.tempElement.lineWidth
+          );
+          this.previewShape = new Line2(geometry, material);
+        }
+        this.base.view.scene.add(this.previewShape);
+      }
   generateFinalPoints(vertices, closed) {
     if (vertices.length < 2) return [];
 

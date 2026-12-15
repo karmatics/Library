@@ -176,77 +176,77 @@ class GeometryInspector {
   }
 
   _ensureInitialized() {
-    const THREE = this.THREE;
-    if (!THREE || !this.domElement) return;
-    if (!this._raycaster) this._raycaster = new THREE.Raycaster();
+      const THREE = this.THREE;
+      if (!THREE || !this.domElement) return;
+      if (!this._raycaster) this._raycaster = new THREE.Raycaster();
 
-    if (!this._hudCanvas) {
-      const parent = this.domElement.parentElement || document.body;
-      const c = document.createElement('canvas');
-      c.className = 'gi-hud-canvas';
-      Object.assign(c.style, {
-        position: 'absolute',
-        inset: '0',
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: '5',
-        display: 'none',
-      });
-      parent.appendChild(c);
-      this._hudCanvas = c;
-      this._hudCtx = c.getContext('2d');
-      this._syncHudSize();
+      if (!this._hudCanvas) {
+        const parent = this.domElement.parentElement || document.body;
+        const c = document.createElement('canvas');
+        c.className = 'gi-hud-canvas';
+        c.setAttribute('data-luno-recon-overlay', '3d');
+        Object.assign(c.style, {
+          position: 'absolute',
+          inset: '0',
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+          zIndex: '22',
+          display: 'none',
+        });
+        parent.appendChild(c);
+        this._hudCanvas = c;
+        this._hudCtx = c.getContext('2d');
+        this._syncHudSize();
 
-      if (typeof ResizeObserver !== 'undefined') {
-        this._resizeObserver = new ResizeObserver(() => this._syncHudSize());
-        this._resizeObserver.observe(parent);
+        if (typeof ResizeObserver !== 'undefined') {
+          this._resizeObserver = new ResizeObserver(() => this._syncHudSize());
+          this._resizeObserver.observe(parent);
+        }
+        this._bindCanvasPicking(parent);
       }
-      this._bindCanvasPicking(parent);
-    }
 
-    if (this.scene && !this._highlightGroup) {
-      this._highlightGroup = new THREE.Group();
-      this._highlightGroup.name = 'GeometryInspectorHighlights';
-      this._highlightGroup.userData.isInspectorHelper = true;
-      this._highlightGroup.userData.isPickable = false;
+      if (this.scene && !this._highlightGroup) {
+        this._highlightGroup = new THREE.Group();
+        this._highlightGroup.name = 'GeometryInspectorHighlights';
+        this._highlightGroup.userData.isInspectorHelper = true;
+        this._highlightGroup.userData.isPickable = false;
 
-      const rowGeo = new THREE.BufferGeometry();
-      const rowMat = new THREE.LineBasicMaterial({ color: 0x00e5ff, depthTest: false, transparent: true, opacity: 0.95 });
-      this._rowLine = new THREE.Line(rowGeo, rowMat);
-      this._rowLine.renderOrder = 20;
-      this._rowLine.visible = false;
-      this._rowLine.userData.isInspectorHelper = true;
-      this._rowLine.userData.isPickable = false;
+        const rowGeo = new THREE.BufferGeometry();
+        const rowMat = new THREE.LineBasicMaterial({ color: 0x00e5ff, depthTest: false, transparent: true, opacity: 0.95 });
+        this._rowLine = new THREE.Line(rowGeo, rowMat);
+        this._rowLine.renderOrder = 20;
+        this._rowLine.visible = false;
+        this._rowLine.userData.isInspectorHelper = true;
+        this._rowLine.userData.isPickable = false;
 
-      const colGeo = new THREE.BufferGeometry();
-      const colMat = new THREE.LineBasicMaterial({ color: 0xffab40, depthTest: false, transparent: true, opacity: 0.95 });
-      this._colLine = new THREE.Line(colGeo, colMat);
-      this._colLine.renderOrder = 20;
-      this._colLine.visible = false;
-      this._colLine.userData.isInspectorHelper = true;
-      this._colLine.userData.isPickable = false;
+        const colGeo = new THREE.BufferGeometry();
+        const colMat = new THREE.LineBasicMaterial({ color: 0xffab40, depthTest: false, transparent: true, opacity: 0.95 });
+        this._colLine = new THREE.Line(colGeo, colMat);
+        this._colLine.renderOrder = 20;
+        this._colLine.visible = false;
+        this._colLine.userData.isInspectorHelper = true;
+        this._colLine.userData.isPickable = false;
 
-      this._highlightGroup.add(this._rowLine, this._colLine);
-      this.scene.add(this._highlightGroup);
-    }
+        this._highlightGroup.add(this._rowLine, this._colLine);
+        this.scene.add(this._highlightGroup);
+      }
 
-    if (this.loader && !this._hookedLoader) {
-      this._hookedLoader = true;
-      const prev = this.loader.onUpdateCallback;
-      this.loader.onUpdateCallback = () => {
-        if (prev) prev();
-        if (this.isOpen) this.redrawOverlay();
-      };
-    } else if (!this.loader && !this._rafId) {
-      const tick = () => {
+      if (this.loader && !this._hookedLoader) {
+        this._hookedLoader = true;
+        const prev = this.loader.onUpdateCallback;
+        this.loader.onUpdateCallback = () => {
+          if (prev) prev();
+          if (this.isOpen) this.redrawOverlay();
+        };
+      } else if (!this.loader && !this._rafId) {
+        const tick = () => {
+          this._rafId = requestAnimationFrame(tick);
+          if (this.isOpen) this.redrawOverlay();
+        };
         this._rafId = requestAnimationFrame(tick);
-        if (this.isOpen) this.redrawOverlay();
-      };
-      this._rafId = requestAnimationFrame(tick);
+      }
     }
-  }
-
   _syncHudSize() {
     if (!this._hudCanvas || !this.domElement) return;
     const rect = this.domElement.getBoundingClientRect();

@@ -7,30 +7,29 @@ class DrawCapsuleCommand {
   }
 
   onMouseDown(data) {
-    const { point } = data;
-    if (!point) return;
+      const { point } = data;
+      if (!point) return;
 
-    if (this.base.floatingOrigin) {
-      this.base.setOrigin(point);
+      if (this.base.floatingOrigin) {
+        this.base.setOrigin(point);
+      }
+
+      if (this.currentPoints.length === 0) {
+        this.currentPoints.push(point);
+        this.tempElement = new CapsuleElement(point, point);
+        this.tempElement.isTemporary = true;
+        this.tempElement.color = this.base.currentColor || '#ff0000';
+        this.tempElement.radius = this._resolveRadius();
+        this.base.cadElements.push(this.tempElement);
+      } else if (this.currentPoints.length === 1) {
+        this.currentPoints.push(point);
+        this.tempElement.end = point.slice();
+        this.tempElement.points[1] = point.slice();
+        this.tempElement.updateDimensions();
+        this.finalizeCapsule();
+        this.reset();
+      }
     }
-
-    if (this.currentPoints.length === 0) {
-      this.currentPoints.push(point);
-      this.tempElement = new CapsuleElement(point, point);
-      this.tempElement.isTemporary = true;
-      this.tempElement.color = this.base.currentColor || '#ff0000';
-      this.tempElement.radius = this.base.commandControlValue || 0.3;
-      this.base.cadElements.push(this.tempElement);
-    } else if (this.currentPoints.length === 1) {
-      this.currentPoints.push(point);
-      this.tempElement.end = point.slice();
-      this.tempElement.points[1] = point.slice();
-      this.tempElement.updateDimensions();
-      this.finalizeCapsule();
-      this.reset();
-    }
-  }
-
   onMouseMove(data) {
     const { point } = data;
     if (!point) return;
@@ -45,24 +44,23 @@ class DrawCapsuleCommand {
   }
 
   updatePreview(endPoint) {
-    this.tempElement.end = endPoint.slice();
-    this.tempElement.points[1] = endPoint.slice();
-    if (this.tempElement.isTemporary) {
-      this.tempElement.radius = this.base.commandControlValue || 0.3;
-      this.tempElement.color = this.base.currentColor || '#ff0000';
+      this.tempElement.end = endPoint.slice();
+      this.tempElement.points[1] = endPoint.slice();
+      if (this.tempElement.isTemporary) {
+        this.tempElement.radius = this._resolveRadius();
+        this.tempElement.color = this.base.currentColor || '#ff0000';
+      }
+      this.tempElement.updateDimensions();
+
+      if (this.previewShape) {
+        this.base.view.scene.remove(this.previewShape);
+        this.disposeObject(this.previewShape);
+        this.previewShape = null;
+      }
+
+      this.previewShape = this.renderVisual(this.tempElement, true);
+      this.base.view.scene.add(this.previewShape);
     }
-    this.tempElement.updateDimensions();
-
-    if (this.previewShape) {
-      this.base.view.scene.remove(this.previewShape);
-      this.disposeObject(this.previewShape);
-      this.previewShape = null;
-    }
-
-    this.previewShape = this.renderVisual(this.tempElement, true);
-    this.base.view.scene.add(this.previewShape);
-  }
-
   finalizeCapsule() {
     if (!this.tempElement) return;
 
@@ -286,4 +284,11 @@ class DrawCapsuleCommand {
       }
     ];
   }
+
+  _resolveRadius() {
+      const cv = Number(this.base?.commandControlValue);
+      if (cv > 1e-6) return cv;
+      const unitScale = this.base?.accuDrawLogic?.unitScale || 1.0;
+      return unitScale <= 0.002 ? 0.006 : (unitScale <= 0.03 ? 0.015 : 0.3);
+    }
 }

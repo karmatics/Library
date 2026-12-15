@@ -13,37 +13,37 @@ class DrawCurveCommand {
   }
 
   onMouseDown(data) {
-    const { point, event } = data;
-    if (event && event.button !== 0) return;
-    if (!point) return;
+      const { point, event } = data;
+      if (event && event.button !== 0) return;
+      if (!point) return;
 
-    if (this.base.floatingOrigin) {
-      this.base.setOrigin(point);
+      if (this.base.floatingOrigin) {
+        this.base.setOrigin(point);
+      }
+
+      const vertexClass = (typeof BezierVertex !== 'undefined') ? BezierVertex : globalThis.BezierVertex;
+      const v = new vertexClass(point.slice(), 'click');
+      v.curvature = this.currentCurvature;
+      v.balance = this.currentBalance;
+      this.vertices.push(v);
+
+      const compassSize = this.base.accuDraw?.options?.size || 1.0;
+      const dotRadius = Math.max(0.001, Math.min(0.04, compassSize * 0.035));
+      const sphereGeometry = new THREE.SphereGeometry(dotRadius, 16, 16);
+      const sphereMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff66 });
+      const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial);
+      sphere.position.set(point[0], point[1], point[2]);
+      this.base.view.scene.add(sphere);
+      this.vertexDots.push(sphere);
+
+      this.updatePermanentCurve();
+
+      if (this.previewLine) {
+        this.base.view.scene.remove(this.previewLine);
+        this.disposeObject(this.previewLine);
+        this.previewLine = null;
+      }
     }
-
-    const vertexClass = (typeof BezierVertex !== 'undefined') ? BezierVertex : globalThis.BezierVertex;
-    const v = new vertexClass(point.slice(), 'click');
-    v.curvature = this.currentCurvature;
-    v.balance = this.currentBalance;
-    this.vertices.push(v);
-
-    // Anchor sphere at on-curve through-point
-    const sphereGeometry = new THREE.SphereGeometry(0.04, 16, 16);
-    const sphereMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff66 });
-    const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial);
-    sphere.position.set(point[0], point[1], point[2]);
-    this.base.view.scene.add(sphere);
-    this.vertexDots.push(sphere);
-
-    this.updatePermanentCurve();
-
-    if (this.previewLine) {
-      this.base.view.scene.remove(this.previewLine);
-      this.disposeObject(this.previewLine);
-      this.previewLine = null;
-    }
-  }
-
   onMouseMove(data) {
     const { point } = data;
     if (point && this.vertices.length >= 1) {

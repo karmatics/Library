@@ -510,40 +510,53 @@ class ElementOperations {
         }
         return pickedElement;
       }
+
   static rebuildPermanentVisual(controller, el) {
-        if (el.type === 'object3d') {
-          if (typeof el.updateDimensions === 'function') el.updateDimensions();
-          if (el.threejsObject && controller?.view?.scene && el.threejsObject.parent !== controller.view.scene) {
-            controller.view.scene.add(el.threejsObject);
+          if (el.type === 'object3d') {
+            if (typeof el.updateDimensions === 'function') el.updateDimensions();
+            if (el.threejsObject && controller?.view?.scene && el.threejsObject.parent !== controller.view.scene) {
+              controller.view.scene.add(el.threejsObject);
+            }
+            return;
           }
-          return;
-        }
 
-        if (el.threejsObject) {
-          controller.view.scene.remove(el.threejsObject);
-          ElementOperations.disposeObject(el.threejsObject);
-        }
+          if (el.type === 'point') {
+            if (!el.threejsObject && typeof el.buildVisual === 'function') {
+              el.buildVisual(globalThis.THREE);
+            } else {
+              el.updateDimensions?.();
+            }
+            if (el.threejsObject && controller?.view?.scene && el.threejsObject.parent !== controller.view.scene) {
+              controller.view.scene.add(el.threejsObject);
+            }
+            return;
+          }
 
-        if (el.type === 'path') {
-          const cmd = new DrawPathCommand(controller);
-          cmd.tempElement = el;
-          cmd.updatePermanentGeometry();
-        } else if (el.type === 'capsule') {
-          const cmd = new DrawCapsuleCommand(controller);
-          cmd.tempElement = el;
-          cmd.finalizeCapsule();
-        } else if (el.type === 'rectangle') {
-          const cmd = new DrawRectangleCommand(controller);
-          cmd.tempElement = el;
-          cmd.finalizeRectangle();
-        } else if (el.type === 'arc') {
-          ElementOperations.buildVisualArc(controller, el);
-        } else if (el.type === 'curve') {
-          ElementOperations.buildVisualCurve(controller, el);
-        } else if (el.type === 'circle') {
-          ElementOperations.buildVisualCircle(controller, el);
+          if (el.threejsObject) {
+            controller.view.scene.remove(el.threejsObject);
+            ElementOperations.disposeObject(el.threejsObject);
+          }
+
+          if (el.type === 'path') {
+            const cmd = new DrawPathCommand(controller);
+            cmd.tempElement = el;
+            cmd.updatePermanentGeometry();
+          } else if (el.type === 'capsule') {
+            const cmd = new DrawCapsuleCommand(controller);
+            cmd.tempElement = el;
+            cmd.finalizeCapsule();
+          } else if (el.type === 'rectangle') {
+            const cmd = new DrawRectangleCommand(controller);
+            cmd.tempElement = el;
+            cmd.finalizeRectangle();
+          } else if (el.type === 'arc') {
+            ElementOperations.buildVisualArc(controller, el);
+          } else if (el.type === 'curve') {
+            ElementOperations.buildVisualCurve(controller, el);
+          } else if (el.type === 'circle') {
+            ElementOperations.buildVisualCircle(controller, el);
+          }
         }
-      }
   static buildVisualArc(controller, el) {
       const cmd = new DrawArcCommand(controller);
       const arcData = cmd.computeArcData(el.startPt, el.center, el.endPt);

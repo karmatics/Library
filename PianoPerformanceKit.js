@@ -182,346 +182,367 @@ class PianoPerformanceKit {
   }
 
   static fromPiano3D(pianoAsset) {
-        if (pianoAsset && pianoAsset._perfCtrl) return pianoAsset._perfCtrl;
+          if (pianoAsset && pianoAsset._perfCtrl) return pianoAsset._perfCtrl;
 
-        const getBridge = () => pianoAsset?._glowBridge || null;
-        const ensureBridge = () => {
-          if (!pianoAsset) return null;
-          if (!pianoAsset._glowBridge && typeof globalThis.GlowTunesBridge !== 'undefined') {
-            pianoAsset._glowBridge = new globalThis.GlowTunesBridge(pianoAsset);
-          }
-          return pianoAsset._glowBridge || null;
-        };
-        const getVeq = () => (globalThis.VideoEventQueueClass?.current || globalThis.VideoEventQueue?.current || getBridge()?.currentVeq || null);
-        const getVp = () => (getBridge()?.videoPlayer || null);
-        const getSync = () => (getBridge()?.synchronizer || null);
-        const ensureInst = async () => {
-          const bridge = getBridge();
-          if (bridge && typeof bridge.ensureAudio === 'function') return await bridge.ensureAudio();
-          if (pianoAsset && typeof pianoAsset.ensureAudio === 'function') return await pianoAsset.ensureAudio();
-          return pianoAsset?.instruments || null;
-        };
-
-        const state = {
-          splitPitch: 60,
-          splitMethod: null,
-          transposeOffset: 0,
-          videoVolume: 100,
-          lastNonZeroVideoVolume: 100,
-          keyCommandsEnabled: Boolean(pianoAsset?._keyCommandsScope && !pianoAsset._keyCommandsScope.paused)
-        };
-
-        const resyncLivePlayback = (veq) => {
-          if (!veq) return;
-          pianoAsset?.fallingNotes?.setVeq?.(veq);
-          const sync = getSync();
-          if (!sync) return;
-          if (typeof sync.resyncScheduler === 'function' && sync.currentVEQ === veq) {
-            sync.resyncScheduler();
-          } else if (typeof sync.loadVEQ === 'function') {
-            sync.loadVEQ(veq);
-          }
-        };
-
-        const ctrl = {
-          kind: 'piano3d',
-          piano: pianoAsset,
-          get bridge() { return getBridge(); },
-          _listeners: new Set(),
-          onChange(fn) { ctrl._listeners.add(fn); return () => ctrl._listeners.delete(fn); },
-          _emit() { ctrl._listeners.forEach(fn => { try { fn(ctrl); } catch (e) {} }); },
-
-          getVeq,
-          hasNotes() {
-            const veq = getVeq();
-            return Boolean(veq && Array.isArray(veq.timedEvents) && veq.timedEvents.some(e => e.type === 'note'));
-          },
-          async loadSongItem(itemOrId, opts = {}) {
-            const bridge = ensureBridge();
-            if (!bridge) return null;
-            const res = await bridge.loadSong(itemOrId, opts);
-            ctrl._emit();
-            return res;
-          },
-          getCurrentSongItem() {
-            const b = getBridge();
-            return b?.currentItem || (b?.currentVideoId ? { id: b.currentVideoId, title: b.currentVideoId } : null);
-          },
-          has3DMonitor() {
-            return Boolean(getBridge()?.has3DMonitor?.() || ensureBridge()?.has3DMonitor?.());
-          },
-          getDisplayMode() {
-            return getBridge()?.displayMode || 'window';
-          },
-          setDisplayMode(mode) {
-            const b = ensureBridge();
-            const res = b?.setDisplayMode?.(mode);
-            ctrl._emit();
-            return res;
-          },
-          isVideoReady() {
-            const vp = getVp();
-            return Boolean(vp && vp.isReady);
-          },
-          isPlaying() {
-            const vp = getVp();
-            try { return Boolean(vp && vp.isPlaying && vp.isPlaying()); } catch (e) { return false; }
-          },
-          togglePlayPause() {
-            const vp = getVp();
-            if (!vp) {
-              pianoAsset?.playDemo?.();
-              return true;
+          const getBridge = () => pianoAsset?._glowBridge || null;
+          const ensureBridge = () => {
+            if (!pianoAsset) return null;
+            if (!pianoAsset._glowBridge && typeof globalThis.GlowTunesBridge !== 'undefined') {
+              pianoAsset._glowBridge = new globalThis.GlowTunesBridge(pianoAsset);
             }
-            if (ctrl.isPlaying()) { vp.pause?.(); return false; }
-            vp.play?.();
-            return true;
-          },
-          getCurrentTimeSec() {
-            const vp = getVp();
-            try { return vp?.getCurrentRawTime?.() || 0; } catch (e) { return 0; }
-          },
-          getDurationSec() {
-            const vp = getVp();
-            try { return vp?.getDuration?.() || 0; } catch (e) { return 0; }
-          },
-          seekTo(sec) {
-            const vp = getVp();
-            if (vp && vp.isReady) vp.seekTo?.(Math.max(0, sec));
-          },
-          seekBy(deltaSec) {
-            const dur = ctrl.getDurationSec();
-            let target = Math.max(0, ctrl.getCurrentTimeSec() + (Number(deltaSec) || 0));
-            if (dur > 0) target = Math.min(dur, target);
-            ctrl.seekTo(target);
-            return target;
-          },
-          getPlaybackRate() {
-            const vp = getVp();
-            return vp?.getPlaybackRate?.() ?? 1;
-          },
-          setPlaybackRate(rate) {
-            const vp = getVp();
-            vp?.setPlaybackRate?.(rate);
-            ctrl._emit();
-          },
-          getVideoVolume() {
-            const vp = getVp();
-            if (vp && vp.isReady && typeof vp.getVolume === 'function') {
-              const v = Math.round(vp.getVolume());
-              if (!isNaN(v)) state.videoVolume = v;
-            }
-            return state.videoVolume;
-          },
-          setVideoVolume(pct) {
-            const v = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
-            if (v > 0) state.lastNonZeroVideoVolume = v;
-            state.videoVolume = v;
-            const vp = getVp();
-            if (vp && typeof vp.setVolume === 'function') vp.setVolume(v);
-            ctrl._emit();
-            return v;
-          },
-          toggleVideoMute() {
-            const cur = ctrl.getVideoVolume();
-            if (cur > 0) {
-              state.lastNonZeroVideoVolume = cur;
-              return ctrl.setVideoVolume(0);
-            }
-            return ctrl.setVideoVolume(Math.max(5, state.lastNonZeroVideoVolume || 70));
-          },
-          getInstrumentsList() {
-            return pianoAsset?.instruments?.getAvailableInstruments?.() || PianoPerformanceKit.INSTRUMENT_LIST;
-          },
-          getTrack(trackId) {
-            const tracks = pianoAsset?.instruments?.tracks;
-            const t = tracks && tracks[trackId];
-            if (t) return t;
-            return { instrument: trackId === 1 ? 'Vibes' : 'Piano', volume: trackId === 1 ? 3.0 : 6.0, octaveShift: 0 };
-          },
-          async setTrackInstrument(trackId, instName) {
-            const inst = await ensureInst();
-            if (!inst) return;
-            if (!inst.tracks[trackId]) {
-              inst.tracks[trackId] = { instrument: instName, volume: trackId === 1 ? 3.0 : 6.0, octaveShift: 0 };
-            }
-            await inst.setTrackInstrument(trackId, instName);
-            ctrl._emit();
-          },
-          async setTrackVolume(trackId, vol) {
-            const inst = await ensureInst();
-            if (!inst) return;
-            const v = Math.max(0, Math.min(10, Number(vol) || 0));
-            if (!inst.tracks[trackId]) {
-              inst.tracks[trackId] = { instrument: trackId === 1 ? 'Vibes' : 'Piano', volume: v, octaveShift: 0 };
-            }
-            inst.setTrackVolume(trackId, v);
-            ctrl._emit();
-          },
-          async setTrackOctave(trackId, shift) {
-            const inst = await ensureInst();
-            if (!inst) return;
-            const clamped = Math.max(-3, Math.min(3, parseInt(shift, 10) || 0));
-            inst.setTrackOctave(trackId, clamped);
-            ctrl._emit();
-            return clamped;
-          },
-          getAutoplay() {
-            return pianoAsset?.audioEnabled !== false;
-          },
-          setAutoplay(on) {
-            pianoAsset?.setAudioEnabled?.(Boolean(on));
-            getBridge()?._syncAudioEnabled?.();
-            ctrl._emit();
-          },
-          getTranspose() {
-            return getBridge()?.transposeOffset ?? state.transposeOffset;
-          },
-          setTranspose(semitones) {
-            const next = Math.max(-12, Math.min(12, parseInt(semitones, 10) || 0));
-            const prev = ctrl.getTranspose();
-            const delta = next - prev;
-            state.transposeOffset = next;
+            return pianoAsset._glowBridge || null;
+          };
+          const getVeq = () => (globalThis.VideoEventQueueClass?.current || globalThis.VideoEventQueue?.current || getBridge()?.currentVeq || null);
+          const getVp = () => (getBridge()?.videoPlayer || null);
+          const getSync = () => (getBridge()?.synchronizer || null);
+          const ensureInst = async () => {
             const bridge = getBridge();
-            if (bridge) bridge.transposeOffset = next;
-            pianoAsset?.instruments?.setTranspose?.(-next);
-            const veq = getVeq();
-            if (delta !== 0) {
-              if (typeof globalThis.VideoEventScheduler !== 'undefined' && typeof globalThis.VideoEventScheduler.stopAndClearQueue === 'function') {
-                globalThis.VideoEventScheduler.stopAndClearQueue();
+            if (bridge && typeof bridge.ensureAudio === 'function') return await bridge.ensureAudio();
+            if (pianoAsset && typeof pianoAsset.ensureAudio === 'function') return await pianoAsset.ensureAudio();
+            return pianoAsset?.instruments || null;
+          };
+
+          const state = {
+            splitPitch: 60,
+            splitMethod: null,
+            transposeOffset: 0,
+            videoVolume: 100,
+            lastNonZeroVideoVolume: 100,
+            keyCommandsEnabled: Boolean(pianoAsset?._keyCommandsScope && !pianoAsset._keyCommandsScope.paused)
+          };
+
+          const resyncLivePlayback = (veq) => {
+            if (!veq) return;
+            pianoAsset?.fallingNotes?.setVeq?.(veq);
+            const sync = getSync();
+            if (!sync) return;
+            if (typeof sync.resyncScheduler === 'function' && sync.currentVEQ === veq) {
+              sync.resyncScheduler();
+            } else if (typeof sync.loadVEQ === 'function') {
+              sync.loadVEQ(veq);
+            }
+          };
+
+          const ctrl = {
+            kind: 'piano3d',
+            piano: pianoAsset,
+            get bridge() { return getBridge(); },
+            _listeners: new Set(),
+            onChange(fn) { ctrl._listeners.add(fn); return () => ctrl._listeners.delete(fn); },
+            _emit() { ctrl._listeners.forEach(fn => { try { fn(ctrl); } catch (e) {} }); },
+
+            getVeq,
+            hasNotes() {
+              const veq = getVeq();
+              return Boolean(veq && Array.isArray(veq.timedEvents) && veq.timedEvents.some(e => e.type === 'note'));
+            },
+            async loadSongItem(itemOrId, opts = {}) {
+              const bridge = ensureBridge();
+              if (!bridge) return null;
+              const res = await bridge.loadSong(itemOrId, opts);
+              ctrl._emit();
+              return res;
+            },
+            getCurrentSongItem() {
+              const b = getBridge();
+              return b?.currentItem || (b?.currentVideoId ? { id: b.currentVideoId, title: b.currentVideoId } : null);
+            },
+            has3DMonitor() {
+              return Boolean(getBridge()?.has3DMonitor?.() || ensureBridge()?.has3DMonitor?.());
+            },
+            getDisplayMode() {
+              return getBridge()?.displayMode || 'window';
+            },
+            setDisplayMode(mode) {
+              const b = ensureBridge();
+              const res = b?.setDisplayMode?.(mode);
+              ctrl._emit();
+              return res;
+            },
+            isVideoReady() {
+              const vp = getVp();
+              return Boolean(vp && vp.isReady);
+            },
+            isPlaying() {
+              const vp = getVp();
+              try { return Boolean(vp && vp.isPlaying && vp.isPlaying()); } catch (e) { return false; }
+            },
+            togglePlayPause() {
+              const vp = getVp();
+              if (!vp) {
+                pianoAsset?.playDemo?.();
+                return true;
               }
+              if (ctrl.isPlaying()) { vp.pause?.(); return false; }
+              vp.play?.();
+              return true;
+            },
+            stopPlayback() {
+              const vp = getVp();
+              if (vp && vp.isReady) {
+                vp.pause?.();
+                vp.seekTo?.(0);
+              }
+              pianoAsset?.stopDemo?.();
               pianoAsset?.turnOffAllNotes?.();
-              if (veq && Array.isArray(veq.timedEvents)) {
-                veq.timedEvents.forEach(e => {
-                  if (e.type === 'note' && typeof e.mc === 'number') e.mc += delta;
-                });
-                state.splitPitch = Math.max(21, Math.min(108, state.splitPitch + delta));
-                pianoAsset?.fallingNotes?.setVeq?.(veq);
-                if (getSync()?.currentVEQ === veq) {
-                  getSync()?.loadVEQ?.(veq);
+              ctrl._emit();
+            },
+            getCurrentTimeSec() {
+              const vp = getVp();
+              try { return vp?.getCurrentRawTime?.() || 0; } catch (e) { return 0; }
+            },
+            getDurationSec() {
+              const vp = getVp();
+              try { return vp?.getDuration?.() || 0; } catch (e) { return 0; }
+            },
+            seekTo(sec) {
+              const vp = getVp();
+              if (vp && vp.isReady) vp.seekTo?.(Math.max(0, sec));
+            },
+            seekBy(deltaSec) {
+              const dur = ctrl.getDurationSec();
+              let target = Math.max(0, ctrl.getCurrentTimeSec() + (Number(deltaSec) || 0));
+              if (dur > 0) target = Math.min(dur, target);
+              ctrl.seekTo(target);
+              return target;
+            },
+            getPlaybackRate() {
+              const vp = getVp();
+              return vp?.getPlaybackRate?.() ?? 1;
+            },
+            setPlaybackRate(rate) {
+              const vp = getVp();
+              vp?.setPlaybackRate?.(rate);
+              ctrl._emit();
+            },
+            getVideoVolume() {
+              const vp = getVp();
+              if (vp && vp.isReady && typeof vp.getVolume === 'function') {
+                const v = Math.round(vp.getVolume());
+                if (!isNaN(v)) state.videoVolume = v;
+              }
+              return state.videoVolume;
+            },
+            setVideoVolume(pct) {
+              const v = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+              if (v > 0) state.lastNonZeroVideoVolume = v;
+              state.videoVolume = v;
+              const vp = getVp();
+              if (vp && typeof vp.setVolume === 'function') vp.setVolume(v);
+              ctrl._emit();
+              return v;
+            },
+            toggleVideoMute() {
+              const cur = ctrl.getVideoVolume();
+              if (cur > 0) {
+                state.lastNonZeroVideoVolume = cur;
+                return ctrl.setVideoVolume(0);
+              }
+              return ctrl.setVideoVolume(Math.max(5, state.lastNonZeroVideoVolume || 70));
+            },
+            getInstrumentsList() {
+              return pianoAsset?.instruments?.getAvailableInstruments?.() || PianoPerformanceKit.INSTRUMENT_LIST;
+            },
+            getTrack(trackId) {
+              const tracks = pianoAsset?.instruments?.tracks;
+              const t = tracks && tracks[trackId];
+              if (t) return t;
+              return { instrument: trackId === 1 ? 'Vibes' : 'Piano', volume: trackId === 1 ? 3.0 : 6.0, octaveShift: 0 };
+            },
+            async setTrackInstrument(trackId, instName) {
+              const inst = await ensureInst();
+              if (!inst) return;
+              if (!inst.tracks[trackId]) {
+                inst.tracks[trackId] = { instrument: instName, volume: trackId === 1 ? 3.0 : 6.0, octaveShift: 0 };
+              }
+              await inst.setTrackInstrument(trackId, instName);
+              ctrl._emit();
+            },
+            async setTrackVolume(trackId, vol) {
+              const inst = await ensureInst();
+              if (!inst) return;
+              const v = Math.max(0, Math.min(10, Number(vol) || 0));
+              if (!inst.tracks[trackId]) {
+                inst.tracks[trackId] = { instrument: trackId === 1 ? 'Vibes' : 'Piano', volume: v, octaveShift: 0 };
+              }
+              inst.setTrackVolume(trackId, v);
+              ctrl._emit();
+            },
+            async setTrackOctave(trackId, shift) {
+              const inst = await ensureInst();
+              if (!inst) return;
+              const clamped = Math.max(-3, Math.min(3, parseInt(shift, 10) || 0));
+              inst.setTrackOctave(trackId, clamped);
+              ctrl._emit();
+              return clamped;
+            },
+            getAutoplay() {
+              return pianoAsset?.audioEnabled !== false;
+            },
+            setAutoplay(on) {
+              pianoAsset?.setAudioEnabled?.(Boolean(on));
+              getBridge()?._syncAudioEnabled?.();
+              ctrl._emit();
+            },
+            getTranspose() {
+              return getBridge()?.transposeOffset ?? state.transposeOffset;
+            },
+            setTranspose(semitones) {
+              const next = Math.max(-12, Math.min(12, parseInt(semitones, 10) || 0));
+              const prev = ctrl.getTranspose();
+              const delta = next - prev;
+              state.transposeOffset = next;
+              const bridge = getBridge();
+              if (bridge) bridge.transposeOffset = next;
+              pianoAsset?.instruments?.setTranspose?.(-next);
+              const veq = getVeq();
+              if (delta !== 0) {
+                if (typeof globalThis.VideoEventScheduler !== 'undefined' && typeof globalThis.VideoEventScheduler.stopAndClearQueue === 'function') {
+                  globalThis.VideoEventScheduler.stopAndClearQueue();
+                }
+                pianoAsset?.turnOffAllNotes?.();
+                if (veq && Array.isArray(veq.timedEvents)) {
+                  veq.timedEvents.forEach(e => {
+                    if (e.type === 'note' && typeof e.mc === 'number') e.mc += delta;
+                  });
+                  state.splitPitch = Math.max(21, Math.min(108, state.splitPitch + delta));
+                  pianoAsset?.fallingNotes?.setVeq?.(veq);
+                  if (getSync()?.currentVEQ === veq) {
+                    getSync()?.loadVEQ?.(veq);
+                  }
                 }
               }
-            }
-            ctrl._emit();
-          },
-          getSplitPitch() {
-            return state.splitPitch;
-          },
-          getSplitMethod() {
-            return state.splitMethod;
-          },
-          isSplitActive() {
-            const veq = getVeq();
-            if (veq && Array.isArray(veq.timedEvents) && veq.timedEvents.length > 0) {
-              return veq.timedEvents.some(e => e.type === 'note' && e.tr === 1);
-            }
-            return Boolean(globalThis.arpEnabled) || Boolean(state.splitMethod);
-          },
-          async splitTracks(method = 'smart', pitch = state.splitPitch) {
-            state.splitMethod = method;
-            state.splitPitch = Number(pitch) || 60;
-            const inst = await ensureInst();
-            if (inst && !inst.tracks[1]) {
-              inst.tracks[1] = { instrument: 'Vibes', volume: 3.0, octaveShift: 0 };
-            }
-            if (inst && inst.tracks[1]) {
-              inst.setTrackInstrument(1, inst.tracks[1].instrument).catch(() => {});
-            }
-            const veq = getVeq();
-            if (veq) {
-              pianoAsset?.turnOffAllNotes?.();
-              PianoPerformanceKit.splitVeqTracks(veq, method, state.splitPitch);
-              if (globalThis.arpGlobalSpread === undefined) globalThis.arpGlobalSpread = 89;
-              if (globalThis.arpAnchor === undefined) globalThis.arpAnchor = 0.8;
-              if (globalThis.arpGlobalLenFactor === undefined) globalThis.arpGlobalLenFactor = 1.0;
-              if (!globalThis.arpPattern) globalThis.arpPattern = [0, 1, 2];
-              if (globalThis.arpEnabled === undefined) globalThis.arpEnabled = true;
-              resyncLivePlayback(veq);
-            }
-            ctrl._emit();
-          },
-          mergeTracks() {
-            state.splitMethod = null;
-            globalThis.arpEnabled = false;
-            const veq = getVeq();
-            if (veq) {
-              pianoAsset?.turnOffAllNotes?.();
-              PianoPerformanceKit.mergeVeqTracks(veq);
-              resyncLivePlayback(veq);
-            }
-            ctrl._emit();
-          },
-          swapTracks() {
-            const veq = getVeq();
-            if (veq) {
-              pianoAsset?.turnOffAllNotes?.();
-              PianoPerformanceKit.swapVeqTracks(veq);
-              resyncLivePlayback(veq);
-            }
-            ctrl._emit();
-          },
-          getArpState() {
-            return PianoPerformanceKit.getArpState();
-          },
-          setArpState(updates) {
-            PianoPerformanceKit.setArpState(updates);
-            const veq = getVeq();
-            const hasChordedTrack1 = Boolean(
-              veq && Array.isArray(veq.timedEvents) &&
-              veq.timedEvents.some(e => e.type === 'note' && e.tr === 1 && e.chordRank !== undefined)
-            );
-            if (globalThis.arpEnabled && veq && !hasChordedTrack1) {
-              PianoPerformanceKit.splitVeqTracks(veq, state.splitMethod || 'smart', state.splitPitch);
-              if (!state.splitMethod) state.splitMethod = 'smart';
-              ensureInst().then((inst) => {
-                if (inst && !inst.tracks[1]) {
-                  inst.tracks[1] = { instrument: 'Vibes', volume: 3.0, octaveShift: 0 };
+              ctrl._emit();
+            },
+            getSplitPitch() {
+              return state.splitPitch;
+            },
+            getSplitMethod() {
+              return state.splitMethod;
+            },
+            isSplitActive() {
+              const veq = getVeq();
+              if (veq && Array.isArray(veq.timedEvents) && veq.timedEvents.length > 0) {
+                return veq.timedEvents.some(e => e.type === 'note' && e.tr === 1);
+              }
+              return Boolean(globalThis.arpEnabled) || Boolean(state.splitMethod);
+            },
+            async splitTracks(method = 'smart', pitch = state.splitPitch) {
+              state.splitMethod = method;
+              state.splitPitch = Number(pitch) || 60;
+              const inst = await ensureInst();
+              if (inst && !inst.tracks[1]) {
+                inst.tracks[1] = { instrument: 'Vibes', volume: 3.0, octaveShift: 0 };
+              }
+              if (inst && inst.tracks[1]) {
+                inst.setTrackInstrument(1, inst.tracks[1].instrument).catch(() => {});
+              }
+              const veq = getVeq();
+              if (veq) {
+                pianoAsset?.turnOffAllNotes?.();
+                PianoPerformanceKit.splitVeqTracks(veq, method, state.splitPitch);
+                if (globalThis.arpGlobalSpread === undefined) globalThis.arpGlobalSpread = 89;
+                if (globalThis.arpAnchor === undefined) globalThis.arpAnchor = 0.8;
+                if (globalThis.arpGlobalLenFactor === undefined) globalThis.arpGlobalLenFactor = 1.0;
+                if (!globalThis.arpPattern) globalThis.arpPattern = [0, 1, 2];
+                if (globalThis.arpEnabled === undefined) globalThis.arpEnabled = true;
+                resyncLivePlayback(veq);
+              }
+              ctrl._emit();
+            },
+            mergeTracks() {
+              state.splitMethod = null;
+              globalThis.arpEnabled = false;
+              const veq = getVeq();
+              if (veq) {
+                pianoAsset?.turnOffAllNotes?.();
+                PianoPerformanceKit.mergeVeqTracks(veq);
+                resyncLivePlayback(veq);
+              }
+              ctrl._emit();
+            },
+            swapTracks() {
+              const veq = getVeq();
+              if (veq) {
+                pianoAsset?.turnOffAllNotes?.();
+                PianoPerformanceKit.swapVeqTracks(veq);
+                resyncLivePlayback(veq);
+              }
+              ctrl._emit();
+            },
+            getArpState() {
+              return PianoPerformanceKit.getArpState();
+            },
+            setArpState(updates) {
+              PianoPerformanceKit.setArpState(updates);
+              const veq = getVeq();
+              const hasChordedTrack1 = Boolean(
+                veq && Array.isArray(veq.timedEvents) &&
+                veq.timedEvents.some(e => e.type === 'note' && e.tr === 1 && e.chordRank !== undefined)
+              );
+              if (globalThis.arpEnabled && veq && !hasChordedTrack1) {
+                PianoPerformanceKit.splitVeqTracks(veq, state.splitMethod || 'smart', state.splitPitch);
+                if (!state.splitMethod) state.splitMethod = 'smart';
+                ensureInst().then((inst) => {
+                  if (inst && !inst.tracks[1]) {
+                    inst.tracks[1] = { instrument: 'Vibes', volume: 3.0, octaveShift: 0 };
+                  }
+                  if (inst?.tracks?.[1]) inst.setTrackInstrument(1, inst.tracks[1].instrument).catch(() => {});
+                }).catch(() => {});
+              } else if (veq && globalThis.arpEnabled && typeof globalThis.VideoEventQueueClass?.findChords === 'function') {
+                globalThis.VideoEventQueueClass.findChords(false);
+              }
+              if (veq) {
+                pianoAsset?.turnOffAllNotes?.();
+                resyncLivePlayback(veq);
+              }
+              ctrl._emit();
+            },
+            isMidiEnabled() {
+              return Boolean(pianoAsset?.isMidiEnabled?.());
+            },
+            async setMidiEnabled(on) {
+              const res = await pianoAsset?.setMidiEnabled?.(on);
+              ctrl._emit();
+              return Boolean(res);
+            },
+            async openMidiController(mode = '2d', env = null) {
+              return await pianoAsset?.openMidiControllerOverlay?.(env || pianoAsset._env, mode);
+            },
+            isKeyCommandsEnabled() {
+              return Boolean(pianoAsset?._keyCommandsScope && !pianoAsset._keyCommandsScope.paused);
+            },
+            setKeyCommandsEnabled(on) {
+              if (!pianoAsset) return false;
+              if (on) {
+                if (!pianoAsset._keyCommandsScope) {
+                  pianoAsset._keyCommandsScope = PianoPerformanceKit.attachKeyCommands(ctrl, {
+                    containers: [document.body]
+                  });
+                } else {
+                  pianoAsset._keyCommandsScope.setPaused(false);
+                  pianoAsset._keyCommandsScope.activate();
                 }
-                if (inst?.tracks?.[1]) inst.setTrackInstrument(1, inst.tracks[1].instrument).catch(() => {});
-              }).catch(() => {});
-            } else if (veq && globalThis.arpEnabled && typeof globalThis.VideoEventQueueClass?.findChords === 'function') {
-              globalThis.VideoEventQueueClass.findChords(false);
-            }
-            if (veq) {
-              pianoAsset?.turnOffAllNotes?.();
-              resyncLivePlayback(veq);
-            }
-            ctrl._emit();
-          },
-          isKeyCommandsEnabled() {
-            return Boolean(pianoAsset?._keyCommandsScope && !pianoAsset._keyCommandsScope.paused);
-          },
-          setKeyCommandsEnabled(on) {
-            if (!pianoAsset) return false;
-            if (on) {
-              if (!pianoAsset._keyCommandsScope) {
-                pianoAsset._keyCommandsScope = PianoPerformanceKit.attachKeyCommands(ctrl, {
-                  containers: [document.body]
-                });
+                state.keyCommandsEnabled = true;
               } else {
-                pianoAsset._keyCommandsScope.setPaused(false);
-                pianoAsset._keyCommandsScope.activate();
+                if (pianoAsset._keyCommandsScope) {
+                  pianoAsset._keyCommandsScope.setPaused(true);
+                  pianoAsset._keyCommandsScope.deactivate();
+                }
+                state.keyCommandsEnabled = false;
               }
-              state.keyCommandsEnabled = true;
-            } else {
-              if (pianoAsset._keyCommandsScope) {
-                pianoAsset._keyCommandsScope.setPaused(true);
-                pianoAsset._keyCommandsScope.deactivate();
-              }
-              state.keyCommandsEnabled = false;
+              ctrl._emit();
+              return state.keyCommandsEnabled;
+            },
+            cycleCaseOrStyle() {
+              const st = pianoAsset?.cycleCaseStyle?.();
+              ctrl._emit();
+              return st ? `Case: ${st}` : 'Case toggled';
             }
-            ctrl._emit();
-            return state.keyCommandsEnabled;
-          },
-          cycleCaseOrStyle() {
-            const st = pianoAsset?.cycleCaseStyle?.();
-            ctrl._emit();
-            return st ? `Case: ${st}` : 'Case toggled';
-          }
-        };
-        if (pianoAsset) pianoAsset._perfCtrl = ctrl;
-        return ctrl;
-      }
+          };
+          if (pianoAsset) pianoAsset._perfCtrl = ctrl;
+          return ctrl;
+        }
   static fromAardvarkPlayer(player) {
       if (player && player._perfCtrl) return player._perfCtrl;
       const getVeq = () => (globalThis.VideoEventQueueClass?.current || globalThis.VideoEventQueue?.current || null);
@@ -977,135 +998,172 @@ class PianoPerformanceKit {
   }
 
   static createVideoBar(ctrl, opts = {}) {
-        const mk = PianoPerformanceKit._mk;
-        const bar = mk('div', {
-          style: {
-            display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
-            padding: '6px 8px', background: '#0a0f1a', border: '1px solid #1e293b',
-            borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0'
+          const mk = PianoPerformanceKit._mk;
+          const bar = mk('div', {
+            style: {
+              display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
+              padding: '6px 8px', background: '#0a0f1a', border: '1px solid #1e293b',
+              borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0'
+            }
+          });
+
+          const btnSt = {
+            padding: '3px 7px', background: '#1e293b', color: '#e2e8f0',
+            border: '1px solid #334155', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontFamily: 'monospace'
+          };
+
+          const playBtn = mk('button', {
+            style: { ...btnSt, background: '#16a34a', borderColor: '#22c55e', color: '#fff', fontWeight: 'bold' },
+            title: 'Play / Pause',
+            onclick: () => ctrl.togglePlayPause()
+          }, '⏯');
+
+          const backBtn = mk('button', { style: btnSt, title: 'Back 10s', onclick: () => ctrl.seekBy(-10) }, '-10s');
+          const fwdBtn = mk('button', { style: btnSt, title: 'Forward 10s', onclick: () => ctrl.seekBy(10) }, '+10s');
+
+          const speedSel = mk('select', {
+            style: { background: '#070a13', color: '#38bdf8', border: '1px solid #334155', borderRadius: '4px', padding: '2px 4px', fontSize: '10.5px', cursor: 'pointer' },
+            title: 'Playback Speed',
+            onchange: (e) => ctrl.setPlaybackRate(parseFloat(e.target.value))
+          }, [0.25, 0.5, 0.75, 1, 1.25, 1.5].map(r => mk('option', { value: String(r), selected: r === (ctrl.getPlaybackRate() || 1) }, `${r}x`)));
+
+          const muteBtn = mk('button', {
+            style: { ...btnSt, padding: '2px 5px' },
+            title: 'Mute / Unmute Video',
+            onclick: () => ctrl.toggleVideoMute()
+          }, '🔊');
+          const volSl = mk('input', {
+            type: 'range', min: '0', max: '100', step: '1', value: String(ctrl.getVideoVolume()),
+            style: { width: '64px', cursor: 'pointer', accentColor: '#38bdf8' },
+            title: 'Video Volume',
+            oninput: (e) => ctrl.setVideoVolume(e.target.value)
+          });
+          const volLbl = mk('span', { style: { fontSize: '10px', color: '#94a3b8', minWidth: '28px' } }, `${ctrl.getVideoVolume()}%`);
+
+          const autoChk = mk('input', {
+            type: 'checkbox',
+            checked: ctrl.getAutoplay(),
+            onchange: (e) => ctrl.setAutoplay(e.target.checked)
+          });
+
+          const trLbl = mk('span', { style: { fontSize: '10px', color: '#38bdf8', minWidth: '22px', textAlign: 'right' } }, '0');
+          const trSl = mk('input', {
+            type: 'range', min: '-12', max: '12', step: '1', value: String(ctrl.getTranspose()),
+            style: { width: '58px', cursor: 'pointer' },
+            title: 'Transpose (Semitones — double-click to reset)',
+            oninput: (e) => ctrl.setTranspose(e.target.value),
+            ondblclick: () => ctrl.setTranspose(0)
+          });
+
+          const splitBtn = mk('button', {
+            style: { ...btnSt, fontFamily: 'serif', fontSize: '13px', fontWeight: 'bold' },
+            title: 'Split Chords (Bass) from Melody (Treble)',
+            onclick: () => {
+              if (ctrl.isSplitActive()) ctrl.mergeTracks();
+              else ctrl.splitTracks('smart', ctrl.getSplitPitch());
+            }
+          }, '\u{1D122}\u{1D11E} Split');
+
+          let midiBtn = null;
+          if (typeof ctrl.setMidiEnabled === 'function') {
+            midiBtn = mk('button', {
+              style: btnSt,
+              title: 'Toggle Web MIDI Keyboard Input (Right-click or Shift+Click for 2D Controller)',
+              onclick: async (e) => {
+                if (e.shiftKey && typeof ctrl.openMidiController === 'function') {
+                  await ctrl.openMidiController('2d');
+                  return;
+                }
+                await ctrl.setMidiEnabled(!ctrl.isMidiEnabled?.());
+              },
+              oncontextmenu: async (e) => {
+                if (typeof ctrl.openMidiController !== 'function') return;
+                e.preventDefault();
+                await ctrl.openMidiController('2d');
+              }
+            }, '🎹 MIDI');
           }
-        });
 
-        const btnSt = {
-          padding: '3px 7px', background: '#1e293b', color: '#e2e8f0',
-          border: '1px solid #334155', borderRadius: '4px', cursor: 'pointer', fontSize: '11px', fontFamily: 'monospace'
-        };
-
-        const playBtn = mk('button', {
-          style: { ...btnSt, background: '#16a34a', borderColor: '#22c55e', color: '#fff', fontWeight: 'bold' },
-          title: 'Play / Pause',
-          onclick: () => ctrl.togglePlayPause()
-        }, '⏯');
-
-        const backBtn = mk('button', { style: btnSt, title: 'Back 10s', onclick: () => ctrl.seekBy(-10) }, '-10s');
-        const fwdBtn = mk('button', { style: btnSt, title: 'Forward 10s', onclick: () => ctrl.seekBy(10) }, '+10s');
-
-        const speedSel = mk('select', {
-          style: { background: '#070a13', color: '#38bdf8', border: '1px solid #334155', borderRadius: '4px', padding: '2px 4px', fontSize: '10.5px', cursor: 'pointer' },
-          title: 'Playback Speed',
-          onchange: (e) => ctrl.setPlaybackRate(parseFloat(e.target.value))
-        }, [0.25, 0.5, 0.75, 1, 1.25, 1.5].map(r => mk('option', { value: String(r), selected: r === (ctrl.getPlaybackRate() || 1) }, `${r}x`)));
-
-        const muteBtn = mk('button', {
-          style: { ...btnSt, padding: '2px 5px' },
-          title: 'Mute / Unmute Video',
-          onclick: () => ctrl.toggleVideoMute()
-        }, '🔊');
-        const volSl = mk('input', {
-          type: 'range', min: '0', max: '100', step: '1', value: String(ctrl.getVideoVolume()),
-          style: { width: '64px', cursor: 'pointer', accentColor: '#38bdf8' },
-          title: 'Video Volume',
-          oninput: (e) => ctrl.setVideoVolume(e.target.value)
-        });
-        const volLbl = mk('span', { style: { fontSize: '10px', color: '#94a3b8', minWidth: '28px' } }, `${ctrl.getVideoVolume()}%`);
-
-        const autoChk = mk('input', {
-          type: 'checkbox',
-          checked: ctrl.getAutoplay(),
-          onchange: (e) => ctrl.setAutoplay(e.target.checked)
-        });
-
-        const trLbl = mk('span', { style: { fontSize: '10px', color: '#38bdf8', minWidth: '22px', textAlign: 'right' } }, '0');
-        const trSl = mk('input', {
-          type: 'range', min: '-12', max: '12', step: '1', value: String(ctrl.getTranspose()),
-          style: { width: '58px', cursor: 'pointer' },
-          title: 'Transpose (Semitones — double-click to reset)',
-          oninput: (e) => ctrl.setTranspose(e.target.value),
-          ondblclick: () => ctrl.setTranspose(0)
-        });
-
-        const splitBtn = mk('button', {
-          style: { ...btnSt, fontFamily: 'serif', fontSize: '13px', fontWeight: 'bold' },
-          title: 'Split Chords (Bass) from Melody (Treble)',
-          onclick: () => {
-            if (ctrl.isSplitActive()) ctrl.mergeTracks();
-            else ctrl.splitTracks('smart', ctrl.getSplitPitch());
+          let panelBtn = null;
+          if (typeof ctrl.openMidiController === 'function') {
+            panelBtn = mk('button', {
+              style: btnSt,
+              title: 'Open 2D MIDI Controller Surface & Guided Learn',
+              onclick: () => ctrl.openMidiController('2d')
+            }, '🎛️ Panel');
           }
-        }, '\u{1D122}\u{1D11E} Split');
 
-        // Optional keystroke controls — hidden by default until explicitly requested
-        let keysBtn = null;
-        let helpBtn = null;
-        if (opts.showKeyCommands === true) {
-          keysBtn = mk('button', {
-            style: btnSt,
-            title: 'Enable / Disable Key Commands',
-            onclick: () => ctrl.setKeyCommandsEnabled(!ctrl.isKeyCommandsEnabled())
-          }, '⌨️ Keys');
-          helpBtn = mk('button', {
-            style: { ...btnSt, padding: '3px 6px' },
-            title: 'Show Key Commands Help',
-            onclick: () => PianoPerformanceKit.showShortcutsDialog(ctrl.piano?._keyCommandsScope)
-          }, '?');
+          // Optional keystroke controls — hidden by default until explicitly requested
+          let keysBtn = null;
+          let helpBtn = null;
+          if (opts.showKeyCommands === true) {
+            keysBtn = mk('button', {
+              style: btnSt,
+              title: 'Enable / Disable Key Commands',
+              onclick: () => ctrl.setKeyCommandsEnabled(!ctrl.isKeyCommandsEnabled())
+            }, '⌨️ Keys');
+            helpBtn = mk('button', {
+              style: { ...btnSt, padding: '3px 6px' },
+              title: 'Show Key Commands Help',
+              onclick: () => PianoPerformanceKit.showShortcutsDialog(ctrl.piano?._keyCommandsScope)
+            }, '?');
+          }
+
+          let btn3D = null;
+          if (opts.onToggle3D) {
+            btn3D = mk('button', {
+              style: btnSt,
+              title: 'Open 3D Piano Settings',
+              onclick: () => opts.onToggle3D()
+            }, '🎹 3D');
+          }
+
+          const sync = () => {
+            const v = ctrl.getVideoVolume();
+            volSl.value = String(v);
+            volLbl.textContent = `${v}%`;
+            muteBtn.textContent = v === 0 ? '🔇' : v < 40 ? '🔈' : '🔊';
+            const rate = ctrl.getPlaybackRate() || 1;
+            speedSel.value = String(rate);
+            autoChk.checked = ctrl.getAutoplay();
+            const tr = ctrl.getTranspose();
+            trSl.value = String(tr);
+            trLbl.textContent = (tr > 0 ? '+' : '') + tr;
+            const sp = ctrl.isSplitActive();
+            splitBtn.style.background = sp ? '#14532d' : '#1e293b';
+            splitBtn.style.borderColor = sp ? '#4ade80' : '#334155';
+            splitBtn.style.color = sp ? '#4ade80' : '#cbd5e1';
+            if (midiBtn) {
+              const on = Boolean(ctrl.isMidiEnabled?.());
+              midiBtn.style.background = on ? '#0c4a6e' : '#1e293b';
+              midiBtn.style.borderColor = on ? '#38bdf8' : '#334155';
+              midiBtn.style.color = on ? '#7dd3fc' : '#cbd5e1';
+            }
+            if (keysBtn) {
+              const kc = ctrl.isKeyCommandsEnabled();
+              keysBtn.style.background = kc ? '#0c4a6e' : '#1e293b';
+              keysBtn.style.borderColor = kc ? '#38bdf8' : '#334155';
+              keysBtn.style.color = kc ? '#7dd3fc' : '#cbd5e1';
+            }
+          };
+
+          const unsub = ctrl.onChange(sync);
+          bar._cleanup = unsub;
+          sync();
+
+          bar.append(
+            playBtn, backBtn, fwdBtn, speedSel,
+            muteBtn, volSl, volLbl,
+            mk('label', { style: { display: 'flex', alignItems: 'center', gap: '3px', fontSize: '10px', cursor: 'pointer' } }, [autoChk, 'Auto']),
+            mk('span', { style: { fontSize: '10px', color: '#94a3b8' } }, 'TR'), trSl, trLbl,
+            splitBtn,
+            ...(midiBtn ? [midiBtn] : []),
+            ...(panelBtn ? [panelBtn] : []),
+            ...(keysBtn ? [keysBtn, helpBtn] : []),
+            ...(btn3D ? [btn3D] : [])
+          );
+          return bar;
         }
-
-        let btn3D = null;
-        if (opts.onToggle3D) {
-          btn3D = mk('button', {
-            style: btnSt,
-            title: 'Open 3D Piano Settings',
-            onclick: () => opts.onToggle3D()
-          }, '🎹 3D');
-        }
-
-        const sync = () => {
-          const v = ctrl.getVideoVolume();
-          volSl.value = String(v);
-          volLbl.textContent = `${v}%`;
-          muteBtn.textContent = v === 0 ? '🔇' : v < 40 ? '🔈' : '🔊';
-          const rate = ctrl.getPlaybackRate() || 1;
-          speedSel.value = String(rate);
-          autoChk.checked = ctrl.getAutoplay();
-          const tr = ctrl.getTranspose();
-          trSl.value = String(tr);
-          trLbl.textContent = (tr > 0 ? '+' : '') + tr;
-          const sp = ctrl.isSplitActive();
-          splitBtn.style.background = sp ? '#14532d' : '#1e293b';
-          splitBtn.style.borderColor = sp ? '#4ade80' : '#334155';
-          splitBtn.style.color = sp ? '#4ade80' : '#cbd5e1';
-          if (keysBtn) {
-            const kc = ctrl.isKeyCommandsEnabled();
-            keysBtn.style.background = kc ? '#0c4a6e' : '#1e293b';
-            keysBtn.style.borderColor = kc ? '#38bdf8' : '#334155';
-            keysBtn.style.color = kc ? '#7dd3fc' : '#cbd5e1';
-          }
-        };
-
-        const unsub = ctrl.onChange(sync);
-        bar._cleanup = unsub;
-        sync();
-
-        bar.append(
-          playBtn, backBtn, fwdBtn, speedSel,
-          muteBtn, volSl, volLbl,
-          mk('label', { style: { display: 'flex', alignItems: 'center', gap: '3px', fontSize: '10px', cursor: 'pointer' } }, [autoChk, 'Auto']),
-          mk('span', { style: { fontSize: '10px', color: '#94a3b8' } }, 'TR'), trSl, trLbl,
-          splitBtn,
-          ...(keysBtn ? [keysBtn, helpBtn] : []),
-          ...(btn3D ? [btn3D] : [])
-        );
-        return bar;
-      }
   static createTrackAndArpPanel(ctrl, opts = {}) {
       const mk = PianoPerformanceKit._mk;
       const isCompact = Boolean(opts.compact);
@@ -1271,218 +1329,277 @@ class PianoPerformanceKit {
     }
 
   static create3DPianoPanel(pianoAsset, env = null, opts = {}) {
-        const mk = PianoPerformanceKit._mk;
-        const panel = mk('div', {
-          style: {
-            display: 'flex', flexDirection: 'column', gap: '7px',
-            padding: '8px', background: '#070c16', border: '1px solid #1e293b',
-            borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0'
-          }
-        });
-
-        if (!pianoAsset || !pianoAsset.fallingNotes) {
-          panel.appendChild(mk('div', { style: { color: '#94a3b8' } }, '3D Piano Asset not attached in this view.'));
-          return panel;
-        }
-
-        const ctrl = PianoPerformanceKit.fromPiano3D(pianoAsset);
-        const styleButtons = {};
-        const rangeButtons = {};
-        const fxButtons = {};
-        const sliders = {};
-
-        const mkSlider = (id, label, val, min, max, step, fmt, onIn) => {
-          const disp = mk('span', { style: { color: '#38bdf8' } }, fmt(val));
-          const sl = mk('input', {
-            type: 'range', min: String(min), max: String(max), step: String(step), value: String(val),
-            style: { width: '100%', cursor: 'pointer', accentColor: '#38bdf8' },
-            oninput: (e) => {
-              const n = Number(e.target.value);
-              disp.textContent = fmt(n);
-              onIn(n);
+          const mk = PianoPerformanceKit._mk;
+          const panel = mk('div', {
+            style: {
+              display: 'flex', flexDirection: 'column', gap: '7px',
+              padding: '8px', background: '#070c16', border: '1px solid #1e293b',
+              borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0'
             }
           });
-          sliders[id] = { sl, disp, fmt };
-          return mk('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } }, [
-            mk('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' } }, [mk('span', {}, label), disp]),
-            sl
-          ]);
-        };
 
-        const styleBtn = (id, lbl) => {
-          const b = mk('button', {
-            style: {
-              flex: '1', padding: '5px 4px', borderRadius: '4px', cursor: 'pointer',
-              fontSize: '10px', fontFamily: 'monospace', fontWeight: 'bold',
-              background: '#1e293b', color: '#fff', border: '1px solid #334155'
-            },
-            onclick: () => pianoAsset.setCaseStyle(id)
-          }, lbl);
-          styleButtons[id] = b;
-          return b;
-        };
+          if (!pianoAsset || !pianoAsset.fallingNotes) {
+            panel.appendChild(mk('div', { style: { color: '#94a3b8' } }, '3D Piano Asset not attached in this view.'));
+            return panel;
+          }
 
-        const rangeBtn = (minM, maxM, lbl) => {
-          const key = `${minM}-${maxM}`;
-          const b = mk('button', {
+          const ctrl = PianoPerformanceKit.fromPiano3D(pianoAsset);
+          const styleButtons = {};
+          const midiPanelButtons = {};
+          const rainbowButtons = {};
+          const rangeButtons = {};
+          const fxButtons = {};
+          const sliders = {};
+
+          const mkSlider = (id, label, val, min, max, step, fmt, onIn) => {
+            const disp = mk('span', { style: { color: '#38bdf8' } }, fmt(val));
+            const sl = mk('input', {
+              type: 'range', min: String(min), max: String(max), step: String(step), value: String(val),
+              style: { width: '100%', cursor: 'pointer', accentColor: '#38bdf8' },
+              oninput: (e) => {
+                const n = Number(e.target.value);
+                disp.textContent = fmt(n);
+                onIn(n);
+              }
+            });
+            sliders[id] = { sl, disp, fmt };
+            return mk('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } }, [
+              mk('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' } }, [mk('span', {}, label), disp]),
+              sl
+            ]);
+          };
+
+          const styleBtn = (id, lbl) => {
+            const b = mk('button', {
+              style: {
+                flex: '1', padding: '5px 4px', borderRadius: '4px', cursor: 'pointer',
+                fontSize: '10px', fontFamily: 'monospace', fontWeight: 'bold',
+                background: '#1e293b', color: '#fff', border: '1px solid #334155'
+              },
+              onclick: () => pianoAsset.setCaseStyle(id)
+            }, lbl);
+            styleButtons[id] = b;
+            return b;
+          };
+
+          const midiPanelBtn = (id, lbl) => {
+            const b = mk('button', {
+              style: {
+                flex: '1', padding: '4px 3px', borderRadius: '4px', cursor: 'pointer',
+                fontSize: '9.5px', fontFamily: 'monospace', fontWeight: 'bold',
+                background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155'
+              },
+              onclick: () => pianoAsset.setMidiPanelStyle?.(id)
+            }, lbl);
+            midiPanelButtons[id] = b;
+            return b;
+          };
+
+          const rainbowBtn = (mode, lbl) => {
+            const b = mk('button', {
+              style: {
+                flex: '1', padding: '4px 4px', borderRadius: '4px', cursor: 'pointer',
+                fontSize: '10px', fontFamily: 'monospace', fontWeight: 'bold',
+                background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155'
+              },
+              onclick: () => pianoAsset.setRainbowKeys(mode)
+            }, lbl);
+            rainbowButtons[mode] = b;
+            return b;
+          };
+
+          const rangeBtn = (minM, maxM, lbl) => {
+            const key = `${minM}-${maxM}`;
+            const b = mk('button', {
+              style: {
+                flex: '1', padding: '4px', borderRadius: '4px', cursor: 'pointer',
+                fontSize: '10.5px', fontFamily: 'monospace',
+                background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155'
+              },
+              onclick: () => pianoAsset.setKeyRange(minM, maxM)
+            }, lbl);
+            rangeButtons[key] = b;
+            return b;
+          };
+
+          const fxBtn = (id, lbl) => {
+            const b = mk('button', {
+              style: {
+                flex: '1', padding: '4px 3px', borderRadius: '4px', cursor: 'pointer',
+                fontSize: '10px', fontFamily: 'monospace', fontWeight: 'bold',
+                background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155'
+              },
+              onclick: () => pianoAsset.setFxMode?.(id)
+            }, lbl);
+            fxButtons[id] = b;
+            return b;
+          };
+
+          const flowQuickBtn = (deg, lbl) => mk('button', {
             style: {
               flex: '1', padding: '4px', borderRadius: '4px', cursor: 'pointer',
               fontSize: '10.5px', fontFamily: 'monospace',
               background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155'
             },
-            onclick: () => pianoAsset.setKeyRange(minM, maxM)
+            onclick: () => {
+              pianoAsset.setFlowAngleDeg(deg, false);
+              sync();
+            }
           }, lbl);
-          rangeButtons[key] = b;
-          return b;
-        };
 
-        const fxBtn = (id, lbl) => {
-          const b = mk('button', {
-            style: {
-              flex: '1', padding: '4px 3px', borderRadius: '4px', cursor: 'pointer',
-              fontSize: '10px', fontFamily: 'monospace', fontWeight: 'bold',
-              background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155'
-            },
-            onclick: () => pianoAsset.setFxMode?.(id)
-          }, lbl);
-          fxButtons[id] = b;
-          return b;
-        };
-
-        const flowQuickBtn = (deg, lbl) => mk('button', {
-          style: {
-            flex: '1', padding: '4px', borderRadius: '4px', cursor: 'pointer',
-            fontSize: '10.5px', fontFamily: 'monospace',
-            background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155'
-          },
-          onclick: () => {
-            pianoAsset.setFlowAngleDeg(deg, false);
-            sync();
-          }
-        }, lbl);
-
-        const notesChk = mk('input', {
-          type: 'checkbox',
-          checked: Boolean(pianoAsset.fallingNotes.enabled),
-          onchange: (e) => { pianoAsset.fallingNotes.setEnabled(e.target.checked); ctrl._emit(); }
-        });
-        const rainbowChk = mk('input', {
-          type: 'checkbox',
-          checked: Boolean(pianoAsset.rainbowKeys),
-          onchange: (e) => pianoAsset.setRainbowKeys(e.target.checked)
-        });
-        const standChk = mk('input', {
-          type: 'checkbox',
-          checked: Boolean(pianoAsset.showLegs),
-          onchange: (e) => pianoAsset.setLegsVisible(e.target.checked)
-        });
-
-        const clearanceBadge = mk('span', {
-          style: { fontSize: '10px', color: '#4ade80' }
-        }, '');
-
-        const sync = () => {
-          Object.entries(styleButtons).forEach(([id, b]) => {
-            const active = pianoAsset.caseStyle === id;
-            b.style.background = active ? (id === 'steampunk' ? '#991b1b' : '#0284c7') : '#1e293b';
-            b.style.borderColor = active ? (id === 'steampunk' ? '#f87171' : '#38bdf8') : '#334155';
+          const notesChk = mk('input', {
+            type: 'checkbox',
+            checked: Boolean(pianoAsset.fallingNotes.enabled),
+            onchange: (e) => { pianoAsset.fallingNotes.setEnabled(e.target.checked); ctrl._emit(); }
           });
-          const curRange = `${pianoAsset.minMidi}-${pianoAsset.maxMidi}`;
-          Object.entries(rangeButtons).forEach(([k, b]) => {
-            const active = curRange === k;
-            b.style.background = active ? '#0284c7' : '#1e293b';
-            b.style.borderColor = active ? '#38bdf8' : '#334155';
-            b.style.color = active ? '#fff' : '#cbd5e1';
-          });
-          const curFx = pianoAsset.effects?.mode || 'off';
-          Object.entries(fxButtons).forEach(([id, b]) => {
-            const active = curFx === id;
-            b.style.background = active ? (id === 'off' ? '#475569' : '#7c3aed') : '#1e293b';
-            b.style.borderColor = active ? (id === 'off' ? '#94a3b8' : '#c084fc') : '#334155';
-            b.style.color = active ? '#ffffff' : '#cbd5e1';
+          const standChk = mk('input', {
+            type: 'checkbox',
+            checked: Boolean(pianoAsset.showLegs),
+            onchange: (e) => pianoAsset.setLegsVisible(e.target.checked)
           });
 
-          notesChk.checked = Boolean(pianoAsset.fallingNotes?.enabled);
-          rainbowChk.checked = Boolean(pianoAsset.rainbowKeys);
-          standChk.checked = Boolean(pianoAsset.showLegs);
+          const clearanceBadge = mk('span', {
+            style: { fontSize: '10px', color: '#4ade80' }
+          }, '');
 
-          const setSl = (id, val) => {
-            const s = sliders[id];
-            if (!s) return;
-            s.sl.value = String(val);
-            s.disp.textContent = s.fmt(val);
+          const sync = () => {
+            Object.entries(styleButtons).forEach(([id, b]) => {
+              const active = pianoAsset.caseStyle === id;
+              b.style.background = active ? (id === 'steampunk' ? '#991b1b' : '#0284c7') : '#1e293b';
+              b.style.borderColor = active ? (id === 'steampunk' ? '#f87171' : '#38bdf8') : '#334155';
+            });
+            const curMp = pianoAsset.midiPanelStyle || 'none';
+            Object.entries(midiPanelButtons).forEach(([id, b]) => {
+              const active = curMp === id;
+              b.style.background = active ? '#78350f' : '#1e293b';
+              b.style.borderColor = active ? '#fbbf24' : '#334155';
+              b.style.color = active ? '#fef3c7' : '#cbd5e1';
+            });
+            const curRainbow = pianoAsset.rainbowKeys === true ? 'full' : (pianoAsset.rainbowKeys === false ? 'off' : (pianoAsset.rainbowKeys || 'pastel'));
+            Object.entries(rainbowButtons).forEach(([m, b]) => {
+              const active = curRainbow === m;
+              b.style.background = active ? '#0c4a6e' : '#1e293b';
+              b.style.borderColor = active ? '#38bdf8' : '#334155';
+              b.style.color = active ? '#e0f2fe' : '#cbd5e1';
+            });
+            const curRange = `${pianoAsset.minMidi}-${pianoAsset.maxMidi}`;
+            Object.entries(rangeButtons).forEach(([k, b]) => {
+              const active = curRange === k;
+              b.style.background = active ? '#0284c7' : '#1e293b';
+              b.style.borderColor = active ? '#38bdf8' : '#334155';
+              b.style.color = active ? '#fff' : '#cbd5e1';
+            });
+            const curFx = pianoAsset.effects?.mode || 'off';
+            Object.entries(fxButtons).forEach(([id, b]) => {
+              const active = curFx === id;
+              b.style.background = active ? (id === 'off' ? '#475569' : '#7c3aed') : '#1e293b';
+              b.style.borderColor = active ? (id === 'off' ? '#94a3b8' : '#c084fc') : '#334155';
+              b.style.color = active ? '#ffffff' : '#cbd5e1';
+            });
+
+            notesChk.checked = Boolean(pianoAsset.fallingNotes?.enabled);
+            standChk.checked = Boolean(pianoAsset.showLegs);
+
+            const setSl = (id, val) => {
+              const s = sliders[id];
+              if (!s) return;
+              s.sl.value = String(val);
+              s.disp.textContent = s.fmt(val);
+            };
+            setSl('timeScale', pianoAsset.fallingNotes.getTimeScale());
+            setSl('height', pianoAsset.fallingNotes.getHeightFeet());
+            setSl('angle', Math.round(pianoAsset.fallingNotes.flowAngleDeg || 0));
+            setSl('opacity', pianoAsset.fallingNotes.opacity);
+            setSl('keyDepth', pianoAsset.dimensions.whiteKeyHeight);
+            setSl('fxIntensity', pianoAsset.effects ? pianoAsset.effects.intensity : 1.0);
+
+            const ang = Math.round(pianoAsset.fallingNotes.flowAngleDeg || 0);
+            if (pianoAsset.caseStyle === 'upright') {
+              clearanceBadge.textContent = 'Classic upright cabinet';
+              clearanceBadge.style.color = '#94a3b8';
+            } else if (ang > 10) {
+              clearanceBadge.textContent = pianoAsset.caseStyle === 'steampunk'
+                ? '✓ Riveted deck flattened for notes'
+                : '✓ Auto rear-deck clearance active';
+              clearanceBadge.style.color = '#4ade80';
+            } else {
+              clearanceBadge.textContent = 'Upright hologram';
+              clearanceBadge.style.color = '#64748b';
+            }
           };
-          setSl('timeScale', pianoAsset.fallingNotes.getTimeScale());
-          setSl('height', pianoAsset.fallingNotes.getHeightFeet());
-          setSl('angle', Math.round(pianoAsset.fallingNotes.flowAngleDeg || 0));
-          setSl('opacity', pianoAsset.fallingNotes.opacity);
-          setSl('keyDepth', pianoAsset.dimensions.whiteKeyHeight);
-          setSl('fxIntensity', pianoAsset.effects ? pianoAsset.effects.intensity : 1.0);
 
-          const ang = Math.round(pianoAsset.fallingNotes.flowAngleDeg || 0);
-          if (pianoAsset.caseStyle === 'upright') {
-            clearanceBadge.textContent = 'Classic upright cabinet';
-            clearanceBadge.style.color = '#94a3b8';
-          } else if (ang > 10) {
-            clearanceBadge.textContent = pianoAsset.caseStyle === 'steampunk'
-              ? '✓ Riveted deck flattened for notes'
-              : '✓ Auto rear-deck clearance active';
-            clearanceBadge.style.color = '#4ade80';
-          } else {
-            clearanceBadge.textContent = 'Upright hologram';
-            clearanceBadge.style.color = '#64748b';
-          }
-        };
+          const unsub = ctrl.onChange(sync);
+          panel._cleanup = unsub;
 
-        const unsub = ctrl.onChange(sync);
-        panel._cleanup = unsub;
+          panel.append(
+            mk('div', { style: { fontWeight: 'bold', color: '#94a3b8', fontSize: '10px' } }, 'PIANO MODEL & CASE STYLE'),
+            mk('div', { style: { display: 'flex', gap: '4px' } }, [
+              styleBtn('wood', '🪵 Walnut'), styleBtn('flat', 'Flat'), styleBtn('dark', 'Dark'), styleBtn('none', 'Floating')
+            ]),
+            mk('div', { style: { display: 'flex', gap: '4px' } }, [
+              styleBtn('steampunk', '⚙️ Steampunk Red Baron'), styleBtn('upright', '🎹 Classic Upright')
+            ]),
+            mk('div', { style: { fontWeight: 'bold', color: '#fbbf24', fontSize: '10px', marginTop: '2px' } }, '🎛️ SLANTED MIDI CONSOLE PANEL (WALNUT / HARDWARE)'),
+            mk('div', { style: { display: 'flex', gap: '4px' } }, [
+              midiPanelBtn('none', 'Off'),
+              midiPanelBtn('walnut-clean', '🪵 Pure Walnut'),
+              midiPanelBtn('walnut-labels', '🪵 + Labels'),
+              midiPanelBtn('walnut-dark', '🪵 Smoked'),
+              midiPanelBtn('classic', '🖤 Hardware')
+            ]),
+            mk('div', { style: { display: 'flex', gap: '4px' } }, [
+              mk('button', {
+                style: { flex: 1, padding: '4px', background: '#0c2238', color: '#7dd3fc', border: '1px solid #38bdf866', borderRadius: '4px', cursor: 'pointer', fontSize: '10px', fontWeight: 'bold' },
+                onclick: () => pianoAsset.openPanelMidiLearnWizard?.(env || pianoAsset._env)
+              }, '🪄 Panel MIDI Learn'),
+              mk('button', {
+                style: { flex: 1, padding: '4px', background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155', borderRadius: '4px', cursor: 'pointer', fontSize: '10px' },
+                onclick: () => pianoAsset.openPanel2DOverlay?.(env || pianoAsset._env)
+              }, '📐 2D Panel Overlay')
+            ]),
+            mk('div', { style: { display: 'flex', gap: '4px', alignItems: 'center' } }, [
+              mk('span', { style: { fontSize: '10px', color: '#94a3b8', marginRight: '2px' } }, '🌈 Keys:'),
+              rainbowBtn('pastel', 'Pastel'),
+              rainbowBtn('full', 'Full'),
+              rainbowBtn('off', 'Ivory')
+            ]),
+            mk('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } }, [
+              mk('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' } }, [notesChk, '✨ 3D Notes']),
+              mk('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' } }, [standChk, '🪑 Stand'])
+            ]),
+            mk('div', { style: { display: 'flex', alignItems: 'center', gap: '4px' } }, [
+              mk('span', { style: { fontSize: '10px', color: '#94a3b8', marginRight: '2px' } }, 'Span:'),
+              rangeBtn(48, 84, '37'), rangeBtn(36, 84, '49'), rangeBtn(36, 96, '61'), rangeBtn(21, 108, '88')
+            ]),
+            mkSlider('keyDepth', 'White Key Depth', pianoAsset.dimensions.whiteKeyHeight, 0.14, 1.05, 0.02, (v) => Number(v).toFixed(2), (v) => pianoAsset.setKeyDepth(v)),
+            mk('div', { style: { fontWeight: 'bold', color: '#c084fc', fontSize: '10px', marginTop: '2px' } }, '⚡ KEY-STRIKE FX (PLASMA / NEON / SPARKLES)'),
+            mk('div', { style: { display: 'flex', gap: '4px' } }, [
+              fxBtn('off', 'Off'), fxBtn('neon', 'Neon'), fxBtn('plasma', 'Plasma'), fxBtn('sparkles', 'Sparkles'), fxBtn('all', '⚡ All')
+            ]),
+            mkSlider('fxIntensity', 'FX Intensity', pianoAsset.effects ? pianoAsset.effects.intensity : 1.0, 0.2, 2.0, 0.05, (v) => `${Math.round(Number(v) * 100)}%`, (v) => pianoAsset.setFxIntensity?.(v)),
+            mk('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' } }, [
+              mk('span', { style: { fontWeight: 'bold', color: '#94a3b8', fontSize: '10px' } }, '3D NOTE HIGHWAY'),
+              clearanceBadge
+            ]),
+            mkSlider('angle', 'Flow Angle (0° Vert → 90° Flat)', pianoAsset.fallingNotes.flowAngleDeg, 0, 90, 1, (v) => `${Math.round(v)}°`, (v) => { pianoAsset.setFlowAngleDeg(v, false); sync(); }),
+            mk('div', { style: { display: 'flex', gap: '4px' } }, [
+              flowQuickBtn(0, '⬇ Vertical'),
+              flowQuickBtn(48, '⬋ Angled'),
+              flowQuickBtn(90, '➡ Horizontal')
+            ]),
+            mkSlider('timeScale', 'Note Speed & Length', pianoAsset.fallingNotes.getTimeScale(), 0.15, 2.5, 0.05, (v) => `${Number(v).toFixed(2)}x`, (v) => pianoAsset.fallingNotes.setTimeScale(v)),
+            mkSlider('height', 'Hologram Height', pianoAsset.fallingNotes.getHeightFeet(), 1.5, 12.0, 0.25, (v) => `${Number(v).toFixed(1)} ft`, (v) => pianoAsset.setHologramHeightFeet(v)),
+            mkSlider('opacity', 'Note Opacity', pianoAsset.fallingNotes.opacity, 0.2, 1.0, 0.02, (v) => `${Math.round(Number(v) * 100)}%`, (v) => pianoAsset.fallingNotes.setOpacity(v)),
+            mk('div', { style: { display: 'flex', gap: '5px', marginTop: '2px' } }, [
+              mk('button', { style: { flex: 1, padding: '6px', background: '#238636', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }, onclick: () => pianoAsset.playDemo() }, '🎹 Demo'),
+              mk('button', { style: { flex: 1, padding: '6px', background: '#0e7490', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }, onclick: () => pianoAsset.toggleHologramProjector() }, '🔮 Rail'),
+              opts.showGlbLab !== false ? mk('button', { style: { flex: 1, padding: '6px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }, onclick: () => pianoAsset.openGlbLabDialog(env || pianoAsset._env) }, '🔬 GLB Lab') : null
+            ])
+          );
 
-        panel.append(
-          mk('div', { style: { fontWeight: 'bold', color: '#94a3b8', fontSize: '10px' } }, 'PIANO MODEL & CASE STYLE'),
-          mk('div', { style: { display: 'flex', gap: '4px' } }, [
-            styleBtn('wood', '🪵 Walnut'), styleBtn('flat', 'Flat'), styleBtn('dark', 'Dark'), styleBtn('none', 'Floating')
-          ]),
-          mk('div', { style: { display: 'flex', gap: '4px' } }, [
-            styleBtn('steampunk', '⚙️ Steampunk Red Baron'), styleBtn('upright', '🎹 Classic Upright')
-          ]),
-          mk('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } }, [
-            mk('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' } }, [notesChk, '✨ 3D Notes']),
-            mk('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' } }, [rainbowChk, '🌈 Rainbow']),
-            mk('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' } }, [standChk, '🪑 Stand'])
-          ]),
-          mk('div', { style: { display: 'flex', alignItems: 'center', gap: '4px' } }, [
-            mk('span', { style: { fontSize: '10px', color: '#94a3b8', marginRight: '2px' } }, 'Span:'),
-            rangeBtn(48, 84, '37'), rangeBtn(36, 84, '49'), rangeBtn(36, 96, '61'), rangeBtn(21, 108, '88')
-          ]),
-          mkSlider('keyDepth', 'White Key Depth', pianoAsset.dimensions.whiteKeyHeight, 0.14, 1.05, 0.02, (v) => Number(v).toFixed(2), (v) => pianoAsset.setKeyDepth(v)),
-          mk('div', { style: { fontWeight: 'bold', color: '#c084fc', fontSize: '10px', marginTop: '2px' } }, '⚡ KEY-STRIKE FX (PLASMA / NEON / SPARKLES)'),
-          mk('div', { style: { display: 'flex', gap: '4px' } }, [
-            fxBtn('off', 'Off'), fxBtn('neon', 'Neon'), fxBtn('plasma', 'Plasma'), fxBtn('sparkles', 'Sparkles'), fxBtn('all', '⚡ All')
-          ]),
-          mkSlider('fxIntensity', 'FX Intensity', pianoAsset.effects ? pianoAsset.effects.intensity : 1.0, 0.2, 2.0, 0.05, (v) => `${Math.round(Number(v) * 100)}%`, (v) => pianoAsset.setFxIntensity?.(v)),
-          mk('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' } }, [
-            mk('span', { style: { fontWeight: 'bold', color: '#94a3b8', fontSize: '10px' } }, '3D NOTE HIGHWAY'),
-            clearanceBadge
-          ]),
-          mkSlider('angle', 'Flow Angle (0° Vert → 90° Flat)', pianoAsset.fallingNotes.flowAngleDeg, 0, 90, 1, (v) => `${Math.round(v)}°`, (v) => { pianoAsset.setFlowAngleDeg(v, false); sync(); }),
-          mk('div', { style: { display: 'flex', gap: '4px' } }, [
-            flowQuickBtn(0, '⬇ Vertical'),
-            flowQuickBtn(48, '⬋ Angled'),
-            flowQuickBtn(90, '➡ Horizontal')
-          ]),
-          mkSlider('timeScale', 'Note Speed & Length', pianoAsset.fallingNotes.getTimeScale(), 0.15, 2.5, 0.05, (v) => `${Number(v).toFixed(2)}x`, (v) => pianoAsset.fallingNotes.setTimeScale(v)),
-          mkSlider('height', 'Hologram Height', pianoAsset.fallingNotes.getHeightFeet(), 1.5, 12.0, 0.25, (v) => `${Number(v).toFixed(1)} ft`, (v) => pianoAsset.setHologramHeightFeet(v)),
-          mkSlider('opacity', 'Note Opacity', pianoAsset.fallingNotes.opacity, 0.2, 1.0, 0.02, (v) => `${Math.round(Number(v) * 100)}%`, (v) => pianoAsset.fallingNotes.setOpacity(v)),
-          mk('div', { style: { display: 'flex', gap: '5px', marginTop: '2px' } }, [
-            mk('button', { style: { flex: 1, padding: '6px', background: '#238636', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }, onclick: () => pianoAsset.playDemo() }, '🎹 Demo'),
-            mk('button', { style: { flex: 1, padding: '6px', background: '#0e7490', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }, onclick: () => pianoAsset.toggleHologramProjector() }, '🔮 Rail'),
-            opts.showGlbLab !== false ? mk('button', { style: { flex: 1, padding: '6px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }, onclick: () => pianoAsset.openGlbLabDialog(env || pianoAsset._env) }, '🔬 GLB Lab') : null
-          ])
-        );
-
-        sync();
-        return panel;
-      }
+          sync();
+          return panel;
+        }
   static openToolbarDialog(ctrl, pianoAsset = null, opts = {}) {
     if (typeof UITools === 'undefined' || !UITools.makeDialog) return null;
     const mk = PianoPerformanceKit._mk;
@@ -2223,6 +2340,219 @@ class PianoPerformanceKit {
         if (id === 'piano3d' || id === '3d') return PianoPerformanceKit.create3DPianoPanel(pAsset, opts.env || null, opts);
         return PianoPerformanceKit.createStudioPanel(ctrl, pAsset, opts);
       }
+
+  static getMidiTargetSpec(ctrl) {
+          if (!ctrl) return null;
+          const p = ctrl.piano || null;
+          const actions = [
+            { id: 'playPause', kind: 'button', label: 'Play / Pause' },
+            { id: 'stop', kind: 'button', label: 'Stop & Rewind' },
+            { id: 'seekBack', kind: 'button', label: 'Seek -10s' },
+            { id: 'seekForward', kind: 'button', label: 'Seek +10s' },
+            { id: 'scrub', kind: 'encoder|fader', label: 'Scrub Video Timeline' },
+            { id: 'speed', kind: 'fader|encoder', label: 'Playback Speed (0.25x..1.5x)' },
+            { id: 'videoVolume', kind: 'fader|pot', label: 'Video Volume (0..100%)' },
+            { id: 'videoMuteToggle', kind: 'button', label: 'Mute / Unmute Video' },
+            { id: 'autoplayToggle', kind: 'button', label: 'Toggle Soundfont Autoplay' },
+            { id: 'transpose', kind: 'pot|fader|encoder', label: 'Transpose (-12..+12)' },
+            { id: 'transposeUp', kind: 'button', label: 'Transpose +1 Semitone' },
+            { id: 'transposeDown', kind: 'button', label: 'Transpose -1 Semitone' },
+            { id: 'splitToggle', kind: 'button', label: 'Toggle Split Chords / Melody' },
+            { id: 'splitPitch', kind: 'fader|pot', label: 'Split Pitch (C2..C6)' },
+            { id: 'swapTracks', kind: 'button', label: 'Swap Bass / Treble Tracks' },
+            { id: 'trebleVolume', kind: 'fader|pot', label: 'Treble Volume (0..10)' },
+            { id: 'trebleInstrumentCycle', kind: 'button|encoder', label: 'Cycle Treble Instrument' },
+            { id: 'bassVolume', kind: 'fader|pot', label: 'Bass Volume (0..10)' },
+            { id: 'bassInstrumentCycle', kind: 'button|encoder', label: 'Cycle Bass Instrument' },
+            { id: 'arpToggle', kind: 'button', label: 'Toggle Arpeggiator' },
+            { id: 'arpSpread', kind: 'fader|pot|encoder', label: 'Arp Spread (0..400ms)' },
+            { id: 'arpAnchor', kind: 'fader|pot', label: 'Arp Anchor (0..1)' },
+            { id: 'arpLength', kind: 'fader|pot', label: 'Arp Note Length (0.1x..1.5x)' },
+            { id: 'arpPatternCycle', kind: 'button', label: 'Cycle Arp Pattern' }
+          ];
+          if (p?.fallingNotes) {
+            actions.push(
+              { id: 'flowAngle', kind: 'fader|pot|wheel', label: 'Note Flow Angle (0°..90°)' },
+              { id: 'hologramHeight', kind: 'fader|pot', label: 'Hologram Height (1.5..12ft)' },
+              { id: 'noteSpeed', kind: 'fader|pot', label: 'Note Speed & Length (0.15x..2.5x)' },
+              { id: 'noteOpacity', kind: 'fader|pot', label: 'Note Opacity' },
+              { id: 'fxModeCycle', kind: 'button', label: 'Cycle Key-Strike FX' },
+              { id: 'fxIntensity', kind: 'fader|pot|wheel', label: 'FX Intensity (20..200%)' },
+              { id: 'rainbowToggle', kind: 'button', label: 'Toggle Rainbow Keys' },
+              { id: 'caseStyleCycle', kind: 'button', label: 'Cycle Piano Case Style' },
+              { id: 'demoPlay', kind: 'button', label: 'Play Demo Chords' },
+              { id: 'displayModeCycle', kind: 'button', label: 'Cycle Window / 3D TV / Stage' }
+            );
+          }
+          return {
+            id: 'piano_performance',
+            label: 'Piano & GlowTunes Performance',
+            actions
+          };
+        }
+
+  static dispatchMidiAction(ctrl, actionId, evt = {}) {
+          if (!ctrl || !actionId) return false;
+          const p = ctrl.piano || null;
+          const v = Math.max(0, Math.min(1, Number(evt.value ?? 0.5)));
+          const d = Number(evt.delta || 0);
+          const isDelta = evt.event === 'turn' || Math.abs(d) > 1e-5;
+          const isPress = evt.event === 'press' || (evt.pressed === true) || (evt.kind !== 'button' && !evt.event);
+
+          switch (actionId) {
+            case 'playPause':
+              if (isPress) return ctrl.togglePlayPause?.();
+              return true;
+            case 'stop':
+              if (isPress) ctrl.stopPlayback?.();
+              return true;
+            case 'seekBack':
+              if (isPress) ctrl.seekBy?.(-10);
+              return true;
+            case 'seekForward':
+              if (isPress) ctrl.seekBy?.(10);
+              return true;
+            case 'scrub': {
+              if (isDelta) {
+                ctrl.seekBy?.(-d * 18);
+              } else {
+                const dur = ctrl.getDurationSec?.() || 0;
+                if (dur > 0) ctrl.seekTo?.(v * dur);
+              }
+              return true;
+            }
+            case 'speed': {
+              const rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
+              const idx = Math.min(rates.length - 1, Math.floor(v * rates.length));
+              ctrl.setPlaybackRate?.(rates[idx]);
+              return true;
+            }
+            case 'videoVolume':
+              ctrl.setVideoVolume?.(Math.round(v * 100));
+              return true;
+            case 'videoMuteToggle':
+              if (isPress) ctrl.toggleVideoMute?.();
+              return true;
+            case 'autoplayToggle':
+              if (isPress) ctrl.setAutoplay?.(!ctrl.getAutoplay?.());
+              return true;
+            case 'transpose':
+              if (isDelta) {
+                const step = d < 0 ? 1 : -1;
+                ctrl.setTranspose?.((ctrl.getTranspose?.() || 0) + step);
+              } else {
+                ctrl.setTranspose?.(Math.round((v - 0.5) * 24));
+              }
+              return true;
+            case 'transposeUp':
+              if (isPress) ctrl.setTranspose?.((ctrl.getTranspose?.() || 0) + 1);
+              return true;
+            case 'transposeDown':
+              if (isPress) ctrl.setTranspose?.((ctrl.getTranspose?.() || 0) - 1);
+              return true;
+            case 'splitToggle':
+              if (isPress) {
+                if (ctrl.isSplitActive?.()) ctrl.mergeTracks?.();
+                else ctrl.splitTracks?.('smart', ctrl.getSplitPitch?.() || 60);
+              }
+              return true;
+            case 'splitPitch':
+              ctrl.splitTracks?.('smart', Math.round(36 + v * 48));
+              return true;
+            case 'swapTracks':
+              if (isPress) ctrl.swapTracks?.();
+              return true;
+            case 'trebleVolume':
+              ctrl.setTrackVolume?.(0, v * 10);
+              return true;
+            case 'bassVolume':
+              ctrl.setTrackVolume?.(1, v * 10);
+              return true;
+            case 'trebleInstrumentCycle':
+            case 'bassInstrumentCycle': {
+              const trId = actionId.startsWith('bass') ? 1 : 0;
+              const list = ctrl.getInstrumentsList?.() || PianoPerformanceKit.INSTRUMENT_LIST;
+              const cur = ctrl.getTrack?.(trId)?.instrument || list[0];
+              const step = isDelta ? (d < 0 ? 1 : -1) : (isPress ? 1 : 0);
+              if (!step) return true;
+              const nextIdx = (list.indexOf(cur) + step + list.length) % list.length;
+              ctrl.setTrackInstrument?.(trId, list[nextIdx]);
+              return true;
+            }
+            case 'arpToggle':
+              if (isPress) {
+                const a = ctrl.getArpState?.();
+                ctrl.setArpState?.({ enabled: !a?.enabled });
+              }
+              return true;
+            case 'arpSpread': {
+              const cur = ctrl.getArpState?.()?.spread ?? 89;
+              const next = isDelta ? Math.max(0, Math.min(400, cur - d * 120)) : Math.round(v * 400);
+              ctrl.setArpState?.({ enabled: true, spread: Math.round(next) });
+              return true;
+            }
+            case 'arpAnchor':
+              ctrl.setArpState?.({ enabled: true, anchor: v });
+              return true;
+            case 'arpLength':
+              ctrl.setArpState?.({ enabled: true, lenFactor: 0.1 + v * 1.4 });
+              return true;
+            case 'arpPatternCycle': {
+              if (!isPress) return true;
+              const patterns = [[0, 1, 2], [2, 1, 0], [0, 2, 1], [1, 0, 2]];
+              const cur = JSON.stringify(ctrl.getArpState?.()?.pattern || [0, 1, 2]);
+              const idx = patterns.findIndex(pt => JSON.stringify(pt) === cur);
+              ctrl.setArpState?.({ enabled: true, pattern: patterns[(idx + 1) % patterns.length] });
+              return true;
+            }
+            case 'flowAngle': {
+              if (!p?.fallingNotes) return false;
+              const cur = p.fallingNotes.flowAngleDeg || 0;
+              const next = isDelta ? Math.max(0, Math.min(90, cur - d * 90)) : (v * 90);
+              p.setFlowAngleDeg?.(next, false);
+              ctrl._emit?.();
+              return true;
+            }
+            case 'hologramHeight':
+              p?.setHologramHeightFeet?.(1.5 + v * 10.5);
+              ctrl._emit?.();
+              return true;
+            case 'noteSpeed':
+              p?.fallingNotes?.setTimeScale?.(0.15 + v * 2.35);
+              ctrl._emit?.();
+              return true;
+            case 'noteOpacity':
+              p?.fallingNotes?.setOpacity?.(0.2 + v * 0.8);
+              ctrl._emit?.();
+              return true;
+            case 'fxModeCycle':
+              if (isPress && p?.effects) {
+                p.setFxMode?.(p.effects.cycleMode());
+              }
+              return true;
+            case 'fxIntensity':
+              p?.setFxIntensity?.(0.2 + v * 1.8);
+              return true;
+            case 'rainbowToggle':
+              if (isPress) p?.toggleRainbowKeys?.();
+              return true;
+            case 'caseStyleCycle':
+              if (isPress) p?.cycleCaseStyle?.();
+              return true;
+            case 'demoPlay':
+              if (isPress) p?.playDemo?.();
+              return true;
+            case 'displayModeCycle':
+              if (isPress && ctrl.setDisplayMode) {
+                const modes = ctrl.has3DMonitor?.() ? ['window', 'monitor', 'stage'] : ['window', 'stage'];
+                const next = modes[(modes.indexOf(ctrl.getDisplayMode()) + 1) % modes.length];
+                ctrl.setDisplayMode(next);
+              }
+              return true;
+            default:
+              return false;
+          }
+        }
 }
 
 globalThis.PianoPerformanceKit = PianoPerformanceKit;
