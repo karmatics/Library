@@ -1,34 +1,36 @@
 class ThreeJSLoader {
+
   constructor(containerId, options = {}) {
-    this.containerId = containerId;
-    this.options = Object.assign(
-      {
-        cameraPos: null,
-        enableControls: false,
-        useThickLines: false,
-        useRaycaster: false,
-        commonLoaders: false,
-        hdrPath: '/Assets/hdr/venice_sunset_1k.hdr',
-        environment: true,  // Beautiful HDR reflections ON by default
-        lighting: true,     // Balanced studio lighting ON by default
-        fov: 50
-      },
-      options
-    );
+      this.containerId = containerId;
+      this.options = Object.assign(
+        {
+          cameraPos: null,
+          enableControls: false,
+          useThickLines: false,
+          useRaycaster: false,
+          commonLoaders: false,
+          hdrPath: '/Assets/hdr/venice_sunset_1k.hdr',
+          environment: true,  // Beautiful HDR reflections ON by default
+          lighting: true,     // Balanced studio lighting ON by default
+          alpha: true,
+          preserveDrawingBuffer: false,
+          fov: 50
+        },
+        options
+      );
 
-    this.scene = null;
-    this.camera = null;
-    this.renderer = null;
-    this.controls = null;
-    this.raycaster = null;
-    this.modules = {};
-    this.loaders = {};
-    this.studioLights = [];
-    this.onUpdateCallback = null;
-    this._onResizeBound = this._onResize.bind(this);
-    this._envTexture = null;
-  }
-
+      this.scene = null;
+      this.camera = null;
+      this.renderer = null;
+      this.controls = null;
+      this.raycaster = null;
+      this.modules = {};
+      this.loaders = {};
+      this.studioLights = [];
+      this.onUpdateCallback = null;
+      this._onResizeBound = this._onResize.bind(this);
+      this._envTexture = null;
+    }
   add(obj) {
     if (this.scene && obj) this.scene.add(obj);
     return this;
@@ -44,183 +46,187 @@ class ThreeJSLoader {
   }
 
   async init(containerElement) {
-          const CDN_BASE = 'https://cdn.jsdelivr.net/npm/three@0.153.0';
-          const FALLBACK_CDN = 'https://unpkg.com/three@0.153.0';
+            const CDN_BASE = 'https://cdn.jsdelivr.net/npm/three@0.153.0';
+            const FALLBACK_CDN = 'https://unpkg.com/three@0.153.0';
 
-          const THREE_URL = CDN_BASE + '/build/three.module.js';
-          const ADDONS = CDN_BASE + '/examples/jsm';
+            const THREE_URL = CDN_BASE + '/build/three.module.js';
+            const ADDONS = CDN_BASE + '/examples/jsm';
 
-          try {
-            if (window.THREE && window.THREE.WebGLRenderer) {
-              this.THREE = window.THREE;
-            } else {
-              try {
-                this.THREE = await import(THREE_URL);
-              } catch(cdnErr) {
-                this.THREE = await import(FALLBACK_CDN + '/build/three.module.js');
+            try {
+              if (window.THREE && window.THREE.WebGLRenderer) {
+                this.THREE = window.THREE;
+              } else {
+                try {
+                  this.THREE = await import(THREE_URL);
+                } catch(cdnErr) {
+                  this.THREE = await import(FALLBACK_CDN + '/build/three.module.js');
+                }
+                window.THREE = this.THREE;
+                globalThis.THREE = this.THREE;
               }
-              window.THREE = this.THREE;
-              globalThis.THREE = this.THREE;
+            } catch (e) {
+              console.error('[ThreeJSLoader] THREE import/reuse FAILED:', e);
+              throw e;
             }
-          } catch (e) {
-            console.error('[ThreeJSLoader] THREE import/reuse FAILED:', e);
-            throw e;
-          }
 
-          const THREE = this.THREE;
+            const THREE = this.THREE;
 
-          const loadAddon = async (subPath) => {
-            const blobUrl = await this._fetchAndRewrite(ADDONS + subPath, THREE_URL, 1);
-            return await import(blobUrl);
-          };
+            const loadAddon = async (subPath) => {
+              const blobUrl = await this._fetchAndRewrite(ADDONS + subPath, THREE_URL, 1);
+              return await import(blobUrl);
+            };
 
-          const jobs = [];
+            const jobs = [];
 
-          if (this.options.enableControls) {
-            jobs.push(
-              loadAddon('/controls/OrbitControls.js').then((m) => {
-                this.modules.OrbitControls = m.OrbitControls;
-                window.OrbitControls = m.OrbitControls;
-                globalThis.OrbitControls = m.OrbitControls;
-              })
-            );
-          }
-
-          if (this.options.useThickLines) {
-            jobs.push(
-              loadAddon('/lines/LineSegmentsGeometry.js').then((m) => {
-                this.modules.LineSegmentsGeometry = m.LineSegmentsGeometry;
-                window.LineSegmentsGeometry = m.LineSegmentsGeometry;
-                globalThis.LineSegmentsGeometry = m.LineSegmentsGeometry;
-              })
-            );
-            jobs.push(
-              loadAddon('/lines/LineGeometry.js').then((m) => {
-                this.modules.LineGeometry = m.LineGeometry;
-                window.LineGeometry = m.LineGeometry;
-                globalThis.LineGeometry = m.LineGeometry;
-              })
-            );
-            jobs.push(
-              loadAddon('/lines/LineMaterial.js').then((m) => {
-                this.modules.LineMaterial = m.LineMaterial;
-                window.LineMaterial = m.LineMaterial;
-                globalThis.LineMaterial = m.LineMaterial;
-              })
-            );
-            jobs.push(
-              loadAddon('/lines/Line2.js').then((m) => {
-                this.modules.Line2 = m.Line2;
-                window.Line2 = m.Line2;
-                globalThis.Line2 = m.Line2;
-              })
-            );
-          }
-
-          jobs.push(
-            loadAddon('/loaders/GLTFLoader.js').then((m) => {
-              this.modules.GLTFLoader = m.GLTFLoader;
-              window.GLTFLoader = m.GLTFLoader;
-              globalThis.GLTFLoader = m.GLTFLoader;
-            })
-          );
-          jobs.push(
-            loadAddon('/loaders/RGBELoader.js').then((m) => {
-              this.modules.RGBELoader = m.RGBELoader;
-              window.RGBELoader = m.RGBELoader;
-              globalThis.RGBELoader = m.RGBELoader;
-            })
-          );
-
-          await Promise.all(jobs);
-
-          const container =
-            containerElement ||
-            document.getElementById(this.containerId) ||
-            document.body;
-
-          this.scene = new THREE.Scene();
-
-          const rect = container.getBoundingClientRect();
-          const width = Math.max(1, rect.width || container.clientWidth || 640);
-          const height = Math.max(1, rect.height || container.clientHeight || 360);
-
-          const fov = this.options.fov || 50;
-          this.camera = new THREE.PerspectiveCamera(fov, width / height, 0.1, 2000);
-
-          if (this.options.cameraPos) {
-            this.camera.position.set(
-              this.options.cameraPos.x,
-              this.options.cameraPos.y,
-              this.options.cameraPos.z
-            );
-          } else {
-            this.camera.position.z = 5;
-          }
-
-          this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-          this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-          this.renderer.toneMappingExposure = 1.0;
-
-          this.renderer.domElement.style.display = 'block';
-          this.renderer.domElement.style.width = '100%';
-          this.renderer.domElement.style.height = '100%';
-
-          this.renderer.setSize(width, height, false);
-          container.appendChild(this.renderer.domElement);
-
-          if (this.options.enableControls && this.modules.OrbitControls) {
-            this.controls = new this.modules.OrbitControls(
-              this.camera,
-              this.renderer.domElement
-            );
-            this.controls.enableDamping = true;
-            this.controls.dampingFactor = 0.05;
-          }
-
-          if (this.options.useRaycaster) this.raycaster = new THREE.Raycaster();
-          if (this.modules.GLTFLoader) this.loaders.gltf = new this.modules.GLTFLoader();
-
-          if (this.options.lighting !== false) {
-            this.setupStudioLighting();
-          }
-
-          if (this.options.environment !== false) {
-            const targetHdr = this.options.hdrPath || '/Assets/hdr/venice_sunset_1k.hdr';
-            this.loadEnvironment(targetHdr).catch(err => {
-              console.warn('[ThreeJSLoader] Auto environment map note:', err.message);
-            });
-          }
-
-          window.addEventListener('resize', this._onResizeBound, false);
-
-          if (typeof ResizeObserver !== 'undefined') {
-            this._resizeObserver = new ResizeObserver(() => {
-              this._onResize();
-            });
-            this._resizeObserver.observe(container);
-          }
-
-          this.renderer.setAnimationLoop(() => {
-            if (this.isPaused) return;
-
-            if (this.controls && this.controls.enabled && !this.controls._accuCadPaused) {
-              this.controls.update();
+            if (this.options.enableControls) {
+              jobs.push(
+                loadAddon('/controls/OrbitControls.js').then((m) => {
+                  this.modules.OrbitControls = m.OrbitControls;
+                  window.OrbitControls = m.OrbitControls;
+                  globalThis.OrbitControls = m.OrbitControls;
+                })
+              );
             }
-            if (this.onUpdateCallback) {
-              try { this.onUpdateCallback(); } catch(e) {}
+
+            if (this.options.useThickLines) {
+              jobs.push(
+                loadAddon('/lines/LineSegmentsGeometry.js').then((m) => {
+                  this.modules.LineSegmentsGeometry = m.LineSegmentsGeometry;
+                  window.LineSegmentsGeometry = m.LineSegmentsGeometry;
+                  globalThis.LineSegmentsGeometry = m.LineSegmentsGeometry;
+                })
+              );
+              jobs.push(
+                loadAddon('/lines/LineGeometry.js').then((m) => {
+                  this.modules.LineGeometry = m.LineGeometry;
+                  window.LineGeometry = m.LineGeometry;
+                  globalThis.LineGeometry = m.LineGeometry;
+                })
+              );
+              jobs.push(
+                loadAddon('/lines/LineMaterial.js').then((m) => {
+                  this.modules.LineMaterial = m.LineMaterial;
+                  window.LineMaterial = m.LineMaterial;
+                  globalThis.LineMaterial = m.LineMaterial;
+                })
+              );
+              jobs.push(
+                loadAddon('/lines/Line2.js').then((m) => {
+                  this.modules.Line2 = m.Line2;
+                  window.Line2 = m.Line2;
+                  globalThis.Line2 = m.Line2;
+                })
+              );
             }
-            if (typeof this.customRender === 'function') {
-              this.customRender(this.renderer, this.scene, this.camera);
+
+            jobs.push(
+              loadAddon('/loaders/GLTFLoader.js').then((m) => {
+                this.modules.GLTFLoader = m.GLTFLoader;
+                window.GLTFLoader = m.GLTFLoader;
+                globalThis.GLTFLoader = m.GLTFLoader;
+              })
+            );
+            jobs.push(
+              loadAddon('/loaders/RGBELoader.js').then((m) => {
+                this.modules.RGBELoader = m.RGBELoader;
+                window.RGBELoader = m.RGBELoader;
+                globalThis.RGBELoader = m.RGBELoader;
+              })
+            );
+
+            await Promise.all(jobs);
+
+            const container =
+              containerElement ||
+              document.getElementById(this.containerId) ||
+              document.body;
+
+            this.scene = new THREE.Scene();
+
+            const rect = container.getBoundingClientRect();
+            const width = Math.max(1, rect.width || container.clientWidth || 640);
+            const height = Math.max(1, rect.height || container.clientHeight || 360);
+
+            const fov = this.options.fov || 50;
+            this.camera = new THREE.PerspectiveCamera(fov, width / height, 0.1, 2000);
+
+            if (this.options.cameraPos) {
+              this.camera.position.set(
+                this.options.cameraPos.x,
+                this.options.cameraPos.y,
+                this.options.cameraPos.z
+              );
             } else {
-              this.renderer.render(this.scene, this.camera);
+              this.camera.position.z = 5;
             }
-          });
 
-          return this;
-        }
+            this.renderer = new THREE.WebGLRenderer({
+              antialias: true,
+              alpha: this.options.alpha !== false,
+              preserveDrawingBuffer: Boolean(this.options.preserveDrawingBuffer)
+            });
+            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+            this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            this.renderer.toneMappingExposure = 1.0;
+
+            this.renderer.domElement.style.display = 'block';
+            this.renderer.domElement.style.width = '100%';
+            this.renderer.domElement.style.height = '100%';
+
+            this.renderer.setSize(width, height, false);
+            container.appendChild(this.renderer.domElement);
+
+            if (this.options.enableControls && this.modules.OrbitControls) {
+              this.controls = new this.modules.OrbitControls(
+                this.camera,
+                this.renderer.domElement
+              );
+              this.controls.enableDamping = true;
+              this.controls.dampingFactor = 0.05;
+            }
+
+            if (this.options.useRaycaster) this.raycaster = new THREE.Raycaster();
+            if (this.modules.GLTFLoader) this.loaders.gltf = new this.modules.GLTFLoader();
+
+            if (this.options.lighting !== false) {
+              this.setupStudioLighting();
+            }
+
+            if (this.options.environment !== false) {
+              const targetHdr = this.options.hdrPath || '/Assets/hdr/venice_sunset_1k.hdr';
+              this.loadEnvironment(targetHdr).catch(err => {
+                console.warn('[ThreeJSLoader] Auto environment map note:', err.message);
+              });
+            }
+
+            window.addEventListener('resize', this._onResizeBound, false);
+
+            if (typeof ResizeObserver !== 'undefined') {
+              this._resizeObserver = new ResizeObserver(() => {
+                this._onResize();
+              });
+              this._resizeObserver.observe(container);
+            }
+
+            this.renderer.setAnimationLoop(() => {
+              if (this.isPaused) return;
+
+              if (this.controls && this.controls.enabled && !this.controls._accuCadPaused) {
+                this.controls.update();
+              }
+              if (this.onUpdateCallback) {
+                try { this.onUpdateCallback(); } catch(e) {}
+              }
+              if (typeof this.customRender === 'function') {
+                this.customRender(this.renderer, this.scene, this.camera);
+              } else {
+                this.renderer.render(this.scene, this.camera);
+              }
+            });
+
+            return this;
+          }
   setupStudioLighting() {
     if (!this.scene || !this.THREE) return;
     const THREE = this.THREE;
@@ -388,27 +394,34 @@ class ThreeJSLoader {
   }
 
   _onResize() {
-      if (!this.renderer || !this.camera) return;
-      const container = this.renderer.domElement.parentElement;
-      if (!container) return;
+        if (!this.renderer || !this.camera) return;
+        const container = this.renderer.domElement.parentElement;
+        if (!container) return;
 
-      const rect = container.getBoundingClientRect();
-      const w = rect.width || container.clientWidth;
-      const h = rect.height || container.clientHeight;
-      if (!w || !h) return;
+        const rect = container.getBoundingClientRect();
+        const w = rect.width || container.clientWidth;
+        const h = rect.height || container.clientHeight;
+        if (!w || !h) return;
 
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h, false);
+        const aspect = w / h;
+        if (this.camera.isOrthographicCamera) {
+          const halfH = Math.abs(this.camera.top) || 1;
+          this.camera.left = -halfH * aspect;
+          this.camera.right = halfH * aspect;
+        } else {
+          this.camera.aspect = aspect;
+        }
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(w, h, false);
 
-      if (this.scene) {
-        this.scene.traverse((child) => {
-          if (child.material && child.material.resolution && typeof child.material.resolution.set === 'function') {
-            child.material.resolution.set(w, h);
-          }
-        });
+        if (this.scene) {
+          this.scene.traverse((child) => {
+            if (child.material && child.material.resolution && typeof child.material.resolution.set === 'function') {
+              child.material.resolution.set(w, h);
+            }
+          });
+        }
       }
-    }
   resize(width, height) {
     this._onResize();
     return true;

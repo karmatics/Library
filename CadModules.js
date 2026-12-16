@@ -2,76 +2,81 @@ class CadModules {
   static _loadPromises = new Map();
 
   static getSliceManifest() {
-                return {
-                  compass: [
-                    { cad: 'ArcSquircleCalc.js', cls: 'ArcSquircleCalc' },
-                    { cad: 'BezierSquircleCalc.js', cls: 'BezierSquircleCalc' },
-                    { cad: 'Squircle3D.js', cls: 'Squircle3D' },
-                    { cad: 'ui/AccuDrawInput.js', cls: 'AccuDrawInput' },
-                    { cad: 'ui/AccuDrawUi.js', cls: 'AccuDrawUi' },
-                    { cad: 'ui/AccuDrawPanel.js', cls: 'AccuDrawPanel' },
-                    { cad: 'AccuDraw.js', cls: 'AccuDraw' }
-                  ],
-                  logic: [
-                    { cad: 'GeometryUtils3D.js', cls: 'GeometryUtils3D' },
-                    { cad: 'GeneratePoint.js', cls: 'GeneratePoint' },
-                    { cad: 'CameraOrbitAnimator.js', cls: 'CameraOrbitAnimator' },
-                    { cad: 'TransformView.js', cls: 'TransformView' },
-                    { cad: 'ViewManipulator.js', cls: 'ViewManipulator' },
-                    { cad: 'accudraw/AccuDrawLogic.js', cls: 'AccuDrawLogic' }
-                  ],
-                  manipulator: [
-                    { lib: 'Library/AccuDrawManipulator.js', cls: 'AccuDrawManipulator' }
-                  ],
-                  snapping: [
-                    { cad: 'HighlightUtilities.js', cls: 'HighlightUtilities' },
-                    { cad: 'TentativePointHandler.js', cls: 'TentativePointHandler' }
-                  ],
-                  keyboard: [
-                    { lib: 'Library/PopupBox.js', cls: 'PopupBox' },
-                    { lib: 'Library/KeyCommandHandler.js', cls: 'KeyCommandHandler' },
-                    { cad: 'SmartDrawKeys.js', cls: 'SmartDrawKeys' },
-                    { cad: 'EventHandlers.js', cls: 'EventHandlers' }
-                  ],
-                  touch: [
-                    { lib: 'Library/QRCodeGenerator.js', cls: 'QRCodeGenerator' },
-                    { lib: 'Library/P2PConnector.js', cls: 'P2PConnector' }
-                  ],
-                  sketch: [
-                    { lib: 'Library/CadSketchBridge.js', cls: 'CadSketchBridge' },
-                    { cad: 'CadLayerManager.js', cls: 'CadLayerManager' },
-                    { cad: 'MeshCrossSection.js', cls: 'MeshCrossSection' }
-                  ],
-                  drawing: [
-                    { lib: 'Library/CadSketchBridge.js', cls: 'CadSketchBridge' },
-                    { cad: 'CadLayerManager.js', cls: 'CadLayerManager' },
-                    { cad: 'MeshCrossSection.js', cls: 'MeshCrossSection' },
-                    { cad: 'RoundingUtils3D.js', cls: 'RoundingUtils3D' },
-                    { cad: 'BezierVertex.js', cls: 'BezierVertex' },
-                    { cad: 'UpdateControlPoints.js', cls: 'UpdateControlPoints' },
-                    { cad: 'elements/CadElement.js', cls: 'CadElement' },
-                    { cad: 'elements/Object3DElement.js', cls: 'Object3DElement' },
-                    { cad: 'elements/PathElement.js', cls: 'PathElement' },
-                    { cad: 'elements/RectangleElement.js', cls: 'RectangleElement' },
-                    { cad: 'elements/ArcElement.js', cls: 'ArcElement' },
-                    { cad: 'elements/CurveElement.js', cls: 'CurveElement' },
-                    { cad: 'elements/CapsuleElement.js', cls: 'CapsuleElement' },
-                    { cad: 'ElementOperations.js', cls: 'ElementOperations' },
-                    { cad: 'commands/BaseDrawCommand.js', cls: 'BaseDrawCommand' },
-                    { cad: 'commands/DrawPathCommand.js', cls: 'DrawPathCommand' },
-                    { cad: 'commands/DrawRectangleCommand.js', cls: 'DrawRectangleCommand' },
-                    { cad: 'commands/DrawArcCommand.js', cls: 'DrawArcCommand' },
-                    { cad: 'commands/DrawCircleCommand.js', cls: 'DrawCircleCommand' },
-                    { cad: 'commands/DrawCurveCommand.js', cls: 'DrawCurveCommand' },
-                    { cad: 'commands/DrawCapsuleCommand.js', cls: 'DrawCapsuleCommand' },
-                    { cad: 'commands/MoveElementCommand.js', cls: 'MoveElementCommand' },
-                    { cad: 'commands/RotateElementCommand.js', cls: 'RotateElementCommand' },
-                    { cad: 'commands/ScaleElementCommand.js', cls: 'ScaleElementCommand' },
-                    { cad: 'commands/DeleteElementCommand.js', cls: 'DeleteElementCommand' },
-                    { cad: 'EventHandlers.js', cls: 'EventHandlers' }
-                  ]
-                };
-              }
+                  return {
+                    compass: [
+                      { cad: 'ArcSquircleCalc.js', cls: 'ArcSquircleCalc' },
+                      { cad: 'BezierSquircleCalc.js', cls: 'BezierSquircleCalc' },
+                      { cad: 'Squircle3D.js', cls: 'Squircle3D' },
+                      { cad: 'ui/AccuDrawInput.js', cls: 'AccuDrawInput' },
+                      { cad: 'ui/AccuDrawUi.js', cls: 'AccuDrawUi' },
+                      { cad: 'ui/AccuDrawPanel.js', cls: 'AccuDrawPanel' },
+                      { cad: 'AccuDraw.js', cls: 'AccuDraw' }
+                    ],
+                    logic: [
+                      { cad: 'GeometryUtils3D.js', cls: 'GeometryUtils3D' },
+                      { cad: 'GeneratePoint.js', cls: 'GeneratePoint' },
+                      { cad: 'CameraOrbitAnimator.js', cls: 'CameraOrbitAnimator' },
+                      { cad: 'TransformView.js', cls: 'TransformView' },
+                      { cad: 'ViewManipulator.js', cls: 'ViewManipulator' },
+                      { cad: 'accudraw/AccuDrawLogic.js', cls: 'AccuDrawLogic' }
+                    ],
+                    manipulator: [
+                      { lib: 'Library/AccuDrawManipulator.js', cls: 'AccuDrawManipulator' }
+                    ],
+                    snapping: [
+                      { cad: 'HighlightUtilities.js', cls: 'HighlightUtilities' },
+                      { cad: 'TentativePointHandler.js', cls: 'TentativePointHandler' }
+                    ],
+                    keyboard: [
+                      { lib: 'Library/PopupBox.js', cls: 'PopupBox' },
+                      { lib: 'Library/KeyCommandHandler.js', cls: 'KeyCommandHandler' },
+                      { cad: 'SmartDrawKeys.js', cls: 'SmartDrawKeys' },
+                      { cad: 'EventHandlers.js', cls: 'EventHandlers' }
+                    ],
+                    touch: [
+                      { lib: 'Library/QRCodeGenerator.js', cls: 'QRCodeGenerator' },
+                      { lib: 'Library/P2PConnector.js', cls: 'P2PConnector' }
+                    ],
+                    blueprint: [
+                      { cad: 'OrthographicBlueprint3D.js', cls: 'OrthographicBlueprint3D' }
+                    ],
+                    sketch: [
+                      { lib: 'Library/CadSketchBridge.js', cls: 'CadSketchBridge' },
+                      { cad: 'CadLayerManager.js', cls: 'CadLayerManager' },
+                      { cad: 'MeshCrossSection.js', cls: 'MeshCrossSection' },
+                      { cad: 'OrthographicBlueprint3D.js', cls: 'OrthographicBlueprint3D' }
+                    ],
+                    drawing: [
+                      { lib: 'Library/CadSketchBridge.js', cls: 'CadSketchBridge' },
+                      { cad: 'CadLayerManager.js', cls: 'CadLayerManager' },
+                      { cad: 'MeshCrossSection.js', cls: 'MeshCrossSection' },
+                      { cad: 'OrthographicBlueprint3D.js', cls: 'OrthographicBlueprint3D' },
+                      { cad: 'RoundingUtils3D.js', cls: 'RoundingUtils3D' },
+                      { cad: 'BezierVertex.js', cls: 'BezierVertex' },
+                      { cad: 'UpdateControlPoints.js', cls: 'UpdateControlPoints' },
+                      { cad: 'elements/CadElement.js', cls: 'CadElement' },
+                      { cad: 'elements/Object3DElement.js', cls: 'Object3DElement' },
+                      { cad: 'elements/PathElement.js', cls: 'PathElement' },
+                      { cad: 'elements/RectangleElement.js', cls: 'RectangleElement' },
+                      { cad: 'elements/ArcElement.js', cls: 'ArcElement' },
+                      { cad: 'elements/CurveElement.js', cls: 'CurveElement' },
+                      { cad: 'elements/CapsuleElement.js', cls: 'CapsuleElement' },
+                      { cad: 'ElementOperations.js', cls: 'ElementOperations' },
+                      { cad: 'commands/BaseDrawCommand.js', cls: 'BaseDrawCommand' },
+                      { cad: 'commands/DrawPathCommand.js', cls: 'DrawPathCommand' },
+                      { cad: 'commands/DrawRectangleCommand.js', cls: 'DrawRectangleCommand' },
+                      { cad: 'commands/DrawArcCommand.js', cls: 'DrawArcCommand' },
+                      { cad: 'commands/DrawCircleCommand.js', cls: 'DrawCircleCommand' },
+                      { cad: 'commands/DrawCurveCommand.js', cls: 'DrawCurveCommand' },
+                      { cad: 'commands/DrawCapsuleCommand.js', cls: 'DrawCapsuleCommand' },
+                      { cad: 'commands/MoveElementCommand.js', cls: 'MoveElementCommand' },
+                      { cad: 'commands/RotateElementCommand.js', cls: 'RotateElementCommand' },
+                      { cad: 'commands/ScaleElementCommand.js', cls: 'ScaleElementCommand' },
+                      { cad: 'commands/DeleteElementCommand.js', cls: 'DeleteElementCommand' },
+                      { cad: 'EventHandlers.js', cls: 'EventHandlers' }
+                    ]
+                  };
+                }
   static resolveRootPrefix() {
     if (typeof window !== 'undefined' && window.location) {
       const host = window.location.hostname || '';

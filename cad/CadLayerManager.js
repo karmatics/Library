@@ -57,46 +57,48 @@ class CadLayerManager {
     return layer;
   }
 
-  discoverParts(rootObj, opts = {}) {
-    if (!rootObj) return [];
-    const seenIds = new Set();
-    const nextParts = new Map();
+  discoverParts(rootOrRoots, opts = {}) {
+      const roots = Array.isArray(rootOrRoots) ? rootOrRoots.filter(Boolean) : (rootOrRoots ? [rootOrRoots] : []);
+      if (roots.length === 0) return [];
+      const seenIds = new Set();
+      const nextParts = new Map();
 
-    const addPart = (id, label, obj, layerId, allowMode = true, wireColor = 0x00f2fe) => {
-      if (!id || seenIds.has(id)) return;
-      seenIds.add(id);
-      const prev = this.parts.get(id);
-      const part = {
-        id,
-        label: label || id,
-        layerId: layerId || obj.userData?.cadLayer || 'surfaces',
-        object: obj,
-        visible: prev ? prev.visible : (obj.visible !== false),
-        mode: prev ? prev.mode : (this.layers.get(layerId)?.mode || 'solid'),
-        opacity: prev ? prev.opacity : (this.layers.get(layerId)?.opacity ?? 1.0),
-        allowMode,
-        wireColor: obj.userData?.cadWireColor ?? wireColor
+      const addPart = (id, label, obj, layerId, allowMode = true, wireColor = 0x00f2fe) => {
+        if (!id || seenIds.has(id)) return;
+        seenIds.add(id);
+        const prev = this.parts.get(id);
+        const part = {
+          id,
+          label: label || id,
+          layerId: layerId || obj.userData?.cadLayer || 'surfaces',
+          object: obj,
+          visible: prev ? prev.visible : (obj.visible !== false),
+          mode: prev ? prev.mode : (this.layers.get(layerId)?.mode || 'solid'),
+          opacity: prev ? prev.opacity : (this.layers.get(layerId)?.opacity ?? 1.0),
+          allowMode,
+          wireColor: obj.userData?.cadWireColor ?? wireColor
+        };
+        nextParts.set(id, part);
       };
-      nextParts.set(id, part);
-    };
 
-    rootObj.traverse((obj) => {
-      if (!obj || obj === rootObj) return;
-      if (obj.userData?.isLayerOverlay || obj.userData?.isCompassPart || obj.userData?.isInspectorOverlay) return;
-      if (obj.userData?.isPickable === false && !obj.userData?.partName) return;
+      for (const rootObj of roots) {
+        rootObj.traverse((obj) => {
+          if (!obj || obj === rootObj) return;
+          if (obj.userData?.isLayerOverlay || obj.userData?.isCompassPart || obj.userData?.isInspectorOverlay) return;
+          if (obj.userData?.isPickable === false && !obj.userData?.partName) return;
 
-      const pname = obj.userData?.partName || (obj.isMesh ? obj.name : null);
-      if (pname) {
-        addPart(pname, pname, obj, obj.userData?.cadLayer || 'surfaces', obj.isMesh, obj.userData?.cadWireColor);
-      } else if (obj.name === 'WheelsBlockoutGroup' || obj.name === 'DeckFootprintGuide') {
-        addPart(obj.name, obj.name === 'WheelsBlockoutGroup' ? 'Wheels Guide' : 'Deck Footprint', obj, 'guides', false, 0x58a6ff);
+          const pname = obj.userData?.partName || (obj.isMesh ? obj.name : null);
+          if (pname) {
+            addPart(pname, pname, obj, obj.userData?.cadLayer || 'surfaces', obj.isMesh, obj.userData?.cadWireColor);
+          } else if (obj.name === 'WheelsBlockoutGroup' || obj.name === 'DeckFootprintGuide') {
+            addPart(obj.name, obj.name === 'WheelsBlockoutGroup' ? 'Wheels Guide' : 'Deck Footprint', obj, 'guides', false, 0x58a6ff);
+          }
+        });
       }
-    });
 
-    this.parts = nextParts;
-    return this.getParts();
-  }
-
+      this.parts = nextParts;
+      return this.getParts();
+    }
   getLayers() {
     return Array.from(this.layers.values()).sort((a, b) => a.order - b.order);
   }
@@ -154,31 +156,47 @@ class CadLayerManager {
   }
 
   applyPreset(presetId) {
-    const has = (id) => this.layers.has(id);
-    if (presetId === 'wire-construction') {
-      if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'wireframe', opacity: 0.78 }, false);
-      if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'xray', opacity: 0.45 }, false);
-      if (has('guides')) this.setLayerState('guides', { visible: true, opacity: 0.85 }, false);
-      if (has('sketch')) this.setLayerState('sketch', { visible: true, opacity: 1.0 }, false);
-    } else if (presetId === 'xray-midline') {
-      if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'xray', opacity: 0.25 }, false);
-      if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'xray', opacity: 0.35 }, false);
-      if (has('sketch')) this.setLayerState('sketch', { visible: true, opacity: 1.0 }, false);
-    } else if (presetId === 'edges-clean') {
-      if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'edges', opacity: 0.95 }, false);
-      if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'edges', opacity: 0.85 }, false);
-    } else if (presetId === 'solid') {
-      if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'solid', opacity: 1.0 }, false);
-      if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'solid', opacity: 1.0 }, false);
-    } else if (presetId === 'sketch-only') {
-      for (const l of this.layers.values()) {
-        this.setLayerState(l.id, { visible: l.id === 'sketch' || l.id === 'overlay' }, false);
+      const has = (id) => this.layers.has(id);
+      if (presetId === 'wire-construction') {
+        if (has('deck')) this.setLayerState('deck', { visible: true, mode: 'wireframe', opacity: 0.48 }, false);
+        if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'wireframe', opacity: 0.78 }, false);
+        if (has('rear_truck')) this.setLayerState('rear_truck', { visible: true, mode: 'wireframe', opacity: 0.65 }, false);
+        if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'xray', opacity: 0.45 }, false);
+        if (has('wheels')) this.setLayerState('wheels', { visible: true, mode: 'wireframe', opacity: 0.42 }, false);
+        if (has('midline')) this.setLayerState('midline', { visible: true, opacity: 1.0 }, false);
+        if (has('construction')) this.setLayerState('construction', { visible: true, opacity: 0.95 }, false);
+        if (has('blueprint_4view')) this.setLayerState('blueprint_4view', { visible: true, opacity: 0.95 }, false);
+        if (has('guides')) this.setLayerState('guides', { visible: true, opacity: 0.85 }, false);
+        if (has('sketch')) this.setLayerState('sketch', { visible: true, opacity: 1.0 }, false);
+      } else if (presetId === 'xray-midline') {
+        if (has('deck')) this.setLayerState('deck', { visible: true, mode: 'xray', opacity: 0.25 }, false);
+        if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'xray', opacity: 0.30 }, false);
+        if (has('rear_truck')) this.setLayerState('rear_truck', { visible: true, mode: 'xray', opacity: 0.25 }, false);
+        if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'xray', opacity: 0.35 }, false);
+        if (has('wheels')) this.setLayerState('wheels', { visible: true, mode: 'xray', opacity: 0.22 }, false);
+        if (has('midline')) this.setLayerState('midline', { visible: true, opacity: 1.0 }, false);
+        if (has('blueprint_4view')) this.setLayerState('blueprint_4view', { visible: true, opacity: 0.98 }, false);
+        if (has('sketch')) this.setLayerState('sketch', { visible: true, opacity: 1.0 }, false);
+      } else if (presetId === 'edges-clean') {
+        if (has('deck')) this.setLayerState('deck', { visible: true, mode: 'edges', opacity: 0.85 }, false);
+        if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'edges', opacity: 0.95 }, false);
+        if (has('rear_truck')) this.setLayerState('rear_truck', { visible: true, mode: 'edges', opacity: 0.85 }, false);
+        if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'edges', opacity: 0.85 }, false);
+        if (has('wheels')) this.setLayerState('wheels', { visible: true, mode: 'edges', opacity: 0.78 }, false);
+      } else if (presetId === 'solid') {
+        if (has('deck')) this.setLayerState('deck', { visible: true, mode: 'solid', opacity: 1.0 }, false);
+        if (has('surfaces')) this.setLayerState('surfaces', { visible: true, mode: 'solid', opacity: 1.0 }, false);
+        if (has('rear_truck')) this.setLayerState('rear_truck', { visible: true, mode: 'solid', opacity: 1.0 }, false);
+        if (has('hardware')) this.setLayerState('hardware', { visible: true, mode: 'solid', opacity: 1.0 }, false);
+        if (has('wheels')) this.setLayerState('wheels', { visible: true, mode: 'solid', opacity: 1.0 }, false);
+      } else if (presetId === 'sketch-only') {
+        for (const l of this.layers.values()) {
+          this.setLayerState(l.id, { visible: l.id === 'sketch' || l.id === 'overlay' || l.id === 'blueprint_4view' }, false);
+        }
       }
+      this._notify();
+      return presetId;
     }
-    this._notify();
-    return presetId;
-  }
-
   applyAll() {
     for (const id of this.layers.keys()) {
       this.applyLayer(id);
@@ -221,121 +239,145 @@ class CadLayerManager {
   }
 
   _restoreObjectMaterial(obj) {
-    if (obj?.userData) {
-      delete obj.userData.isWireframePassThrough;
-    }
-    const saved = this._savedMat.get(obj);
-    if (saved) {
-      const cur = obj.material;
-      obj.material = saved;
-      this._savedMat.delete(obj);
-      if (cur && cur !== saved) {
-        if (Array.isArray(cur)) cur.forEach(m => m?.dispose?.());
-        else cur.dispose?.();
+      if (obj?.userData) {
+        delete obj.userData.isWireframePassThrough;
+      }
+      const saved = this._savedMat.get(obj);
+      if (saved) {
+        const cur = obj.material;
+        obj.material = saved;
+        this._savedMat.delete(obj);
+        if (cur && cur !== saved) {
+          if (Array.isArray(cur)) cur.forEach(m => m?.dispose?.());
+          else cur.dispose?.();
+        }
+      }
+      const edge = this._edgeOverlays.get(obj);
+      if (edge) {
+        if (edge.parent) edge.parent.remove(edge);
+        if (!edge.userData?._sharedGeometry) edge.geometry?.dispose?.();
+        edge.material?.dispose?.();
+        this._edgeOverlays.delete(obj);
       }
     }
-    const edge = this._edgeOverlays.get(obj);
-    if (edge) {
-      if (edge.parent) edge.parent.remove(edge);
-      edge.geometry?.dispose?.();
-      edge.material?.dispose?.();
-      this._edgeOverlays.delete(obj);
-    }
-  }
-
   _applyObjectAppearance(obj, state) {
-    const THREE = this.THREE || globalThis.THREE;
-    if (!obj || !THREE) return;
+      const THREE = this.THREE || globalThis.THREE;
+      if (!obj || !THREE) return;
 
-    const applyLeaf = (leaf) => {
-      if (!leaf || leaf.userData?.isLayerOverlay || leaf.userData?.isCompassPart) return;
-      if (state.id && !this.parts.has(state.id) && leaf.userData?.cadLayer && leaf.userData.cadLayer !== state.id) return;
+      const applyLeaf = (leaf) => {
+        if (!leaf || leaf.userData?.isLayerOverlay || leaf.userData?.isCompassPart) return;
+        if (state.id && !this.parts.has(state.id) && leaf.userData?.cadLayer && leaf.userData.cadLayer !== state.id) return;
 
-      if (leaf.isLine || leaf.isLineSegments || leaf.isPoints) {
+        if (leaf.isLine || leaf.isLineSegments || leaf.isPoints) {
+          leaf.visible = state.visible;
+          if (leaf.material) {
+            const mats = Array.isArray(leaf.material) ? leaf.material : [leaf.material];
+            mats.forEach((m) => {
+              if (!m) return;
+              if (m.userData._clmBaseOp === undefined) m.userData._clmBaseOp = m.opacity !== undefined ? m.opacity : 1.0;
+              m.opacity = m.userData._clmBaseOp * state.opacity;
+              m.transparent = m.opacity < 0.99 || Boolean(m.userData._clmBaseTransp);
+              m.needsUpdate = true;
+            });
+          }
+          return;
+        }
+
+        if (!leaf.isMesh || !leaf.material) return;
+
+        this._restoreObjectMaterial(leaf);
         leaf.visible = state.visible;
-        if (leaf.material) {
-          const mats = Array.isArray(leaf.material) ? leaf.material : [leaf.material];
-          mats.forEach((m) => {
-            if (!m) return;
-            if (m.userData._clmBaseOp === undefined) m.userData._clmBaseOp = m.opacity !== undefined ? m.opacity : 1.0;
-            m.opacity = m.userData._clmBaseOp * state.opacity;
-            m.transparent = m.opacity < 0.99 || Boolean(m.userData._clmBaseTransp);
-            m.needsUpdate = true;
-          });
-        }
-        return;
-      }
+        if (!state.visible) return;
 
-      if (!leaf.isMesh || !leaf.material) return;
+        const origMat = leaf.material;
+        const mode = state.mode || 'solid';
+        const op = state.opacity;
 
-      this._restoreObjectMaterial(leaf);
-      leaf.visible = state.visible;
-      if (!state.visible) return;
-
-      const origMat = leaf.material;
-      const mode = state.mode || 'solid';
-      const op = state.opacity;
-
-      if (mode === 'wireframe') {
-        this._savedMat.set(leaf, origMat);
-        leaf.userData.isWireframePassThrough = true;
-        const wireCol = leaf.userData?.cadWireColor ?? state.wireColor ?? 0x00f2fe;
-        leaf.material = new THREE.MeshBasicMaterial({
-          color: wireCol,
-          wireframe: true,
-          transparent: op < 0.99,
-          opacity: Math.max(0.12, op * 0.85),
-          depthWrite: false
-        });
-      } else if (mode === 'edges') {
-        this._savedMat.set(leaf, origMat);
-        leaf.userData.isWireframePassThrough = true;
-        leaf.material = new THREE.MeshBasicMaterial({
-          colorWrite: false,
-          depthWrite: false,
-          transparent: true,
-          opacity: 0.0
-        });
-        if (leaf.geometry) {
-          const edgeGeo = new THREE.EdgesGeometry(leaf.geometry, 20);
+        if (mode === 'wireframe') {
+          this._savedMat.set(leaf, origMat);
+          leaf.userData.isWireframePassThrough = true;
           const wireCol = leaf.userData?.cadWireColor ?? state.wireColor ?? 0x00f2fe;
-          const edgeMat = new THREE.LineBasicMaterial({
-            color: wireCol,
-            transparent: op < 0.99,
-            opacity: Math.max(0.15, op)
+
+          if (leaf.userData?.cadQuadWireGeometry) {
+            // Class-A CAD quad wireframe (pure U/V iso-lines with zero triangle diagonal clutter!)
+            leaf.material = new THREE.MeshBasicMaterial({
+              color: 0x0b1220,
+              transparent: true,
+              opacity: Math.min(0.14, op * 0.14),
+              depthWrite: false,
+              polygonOffset: true,
+              polygonOffsetFactor: 1,
+              polygonOffsetUnits: 1
+            });
+            const quadMat = new THREE.LineBasicMaterial({
+              color: wireCol,
+              transparent: op < 0.99,
+              opacity: Math.max(0.18, op)
+            });
+            const qLines = new THREE.LineSegments(leaf.userData.cadQuadWireGeometry, quadMat);
+            qLines.userData.isLayerOverlay = true;
+            qLines.userData.isPickable = false;
+            qLines.userData._sharedGeometry = true;
+            qLines.renderOrder = 6;
+            leaf.add(qLines);
+            this._edgeOverlays.set(leaf, qLines);
+          } else {
+            leaf.material = new THREE.MeshBasicMaterial({
+              color: wireCol,
+              wireframe: true,
+              transparent: op < 0.99,
+              opacity: Math.max(0.12, op * 0.85),
+              depthWrite: false
+            });
+          }
+        } else if (mode === 'edges') {
+          this._savedMat.set(leaf, origMat);
+          leaf.userData.isWireframePassThrough = true;
+          leaf.material = new THREE.MeshBasicMaterial({
+            colorWrite: false,
+            depthWrite: false,
+            transparent: true,
+            opacity: 0.0
           });
-          const lines = new THREE.LineSegments(edgeGeo, edgeMat);
-          lines.userData.isLayerOverlay = true;
-          lines.userData.isPickable = false;
-          lines.renderOrder = 6;
-          leaf.add(lines);
-          this._edgeOverlays.set(leaf, lines);
+          if (leaf.geometry) {
+            const edgeGeo = new THREE.EdgesGeometry(leaf.geometry, 20);
+            const wireCol = leaf.userData?.cadWireColor ?? state.wireColor ?? 0x00f2fe;
+            const edgeMat = new THREE.LineBasicMaterial({
+              color: wireCol,
+              transparent: op < 0.99,
+              opacity: Math.max(0.15, op)
+            });
+            const lines = new THREE.LineSegments(edgeGeo, edgeMat);
+            lines.userData.isLayerOverlay = true;
+            lines.userData.isPickable = false;
+            lines.renderOrder = 6;
+            leaf.add(lines);
+            this._edgeOverlays.set(leaf, lines);
+          }
+        } else if (mode === 'xray' || op < 0.99) {
+          this._savedMat.set(leaf, origMat);
+          if (mode === 'xray') leaf.userData.isWireframePassThrough = true;
+          const cloneMat = (m) => {
+            if (!m || typeof m.clone !== 'function') return m;
+            const c = m.clone();
+            const baseOp = m.opacity !== undefined ? m.opacity : 1.0;
+            const mult = mode === 'xray' ? Math.min(op, 0.38) : op;
+            c.opacity = baseOp * mult;
+            c.transparent = true;
+            c.depthWrite = false;
+            c.needsUpdate = true;
+            return c;
+          };
+          leaf.material = Array.isArray(origMat) ? origMat.map(cloneMat) : cloneMat(origMat);
         }
-      } else if (mode === 'xray' || op < 0.99) {
-        this._savedMat.set(leaf, origMat);
-        if (mode === 'xray') leaf.userData.isWireframePassThrough = true;
-        const cloneMat = (m) => {
-          if (!m || typeof m.clone !== 'function') return m;
-          const c = m.clone();
-          const baseOp = m.opacity !== undefined ? m.opacity : 1.0;
-          const mult = mode === 'xray' ? Math.min(op, 0.38) : op;
-          c.opacity = baseOp * mult;
-          c.transparent = true;
-          c.depthWrite = false;
-          c.needsUpdate = true;
-          return c;
-        };
-        leaf.material = Array.isArray(origMat) ? origMat.map(cloneMat) : cloneMat(origMat);
+      };
+
+      if (obj.isMesh || obj.isLine || obj.isLineSegments || obj.isPoints) {
+        applyLeaf(obj);
+      } else if (typeof obj.traverse === 'function') {
+        obj.traverse(applyLeaf);
       }
-    };
-
-    if (obj.isMesh || obj.isLine || obj.isLineSegments || obj.isPoints) {
-      applyLeaf(obj);
-    } else if (typeof obj.traverse === 'function') {
-      obj.traverse(applyLeaf);
     }
-  }
-
   applyCadElementAppearance(el, layerDefaults = null) {
     if (!el || !el.threejsObject) return;
     const isVisible = el.visible !== false && (layerDefaults ? layerDefaults.visible : true);
