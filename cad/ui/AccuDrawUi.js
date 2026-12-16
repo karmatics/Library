@@ -362,45 +362,35 @@ class AccuDrawUi {
   }
 
   navigateField(direction) {
-      const logic = this.accuDraw?.baseController?.accuDrawLogic;
-      if (!logic) return;
+        const logic = this.accuDraw?.baseController?.accuDrawLogic;
+        if (!logic) return;
 
-      const currentField = logic.currentAxis;
-      
-      // Get the list of currently visible fields in layout order
-      const visibleFields = this.fieldsDef.map(f => f.name).filter(name => {
-        const input = this.inputs.find(i => i.name === name);
-        return input && input.outerElem.style.display !== 'none';
-      });
+        const currentField = logic.currentAxis;
+        const visibleFields = this.fieldsDef.map(f => f.name).filter(name => {
+          const input = this.inputs.find(i => i.name === name);
+          return input && input.outerElem.style.display !== 'none';
+        });
 
-      const currentIndex = visibleFields.indexOf(currentField);
-      if (currentIndex === -1) return;
+        const currentIndex = visibleFields.indexOf(currentField);
+        if (currentIndex === -1) return;
 
-      let nextIndex = direction === 'next' ? currentIndex + 1 : currentIndex - 1;
-      if (nextIndex >= visibleFields.length) nextIndex = 0;
-      if (nextIndex < 0) nextIndex = visibleFields.length - 1;
+        let nextIndex = direction === 'next' ? currentIndex + 1 : currentIndex - 1;
+        if (nextIndex >= visibleFields.length) nextIndex = 0;
+        if (nextIndex < 0) nextIndex = visibleFields.length - 1;
 
-      const nextField = visibleFields[nextIndex];
+        const nextField = visibleFields[nextIndex];
 
-      // --- SMART LOCK ON EXIT ---
-      if (logic.inputActive) {
-        // User actively typed: Lock this field and confirm input
-        logic.confirmInput();
-      } else {
-        // User did not type: Free up this field so it tracks the cursor
-        logic.isLocked[currentField] = false;
-        this.setLocked(currentField, false);
+        if (logic.inputActive) {
+          logic.confirmInput();
+        }
+
+        logic.currentAxis = nextField;
+        logic.stickyFocus = true;
+        this.focusField(nextField);
+        this.setSmartFocus(nextField);
+
+        this.accuDraw.baseController.refreshMousePosition();
       }
-
-      // Switch focus and update active axis states
-      logic.currentAxis = nextField;
-      this.focusField(nextField);
-      this.setSmartFocus(nextField);
-
-      // Force view refresh to update coordinate guides
-      this.accuDraw.baseController.refreshMousePosition();
-    }
-
   setUnitLabel(unitLabel = 'm') {
         this.unitLabel = unitLabel || 'm';
         this._refreshTitleText();

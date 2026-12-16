@@ -66,24 +66,62 @@ class EventHandlers {
       }
 
   static handleMouseDown(controller, event) {
-                if (controller.accuDrawActive === false) return;
-                if (event.defaultPrevented || event._accuCadHandled || event._lunoControlHandled) return;
-                if ((controller.domElement?._lunoSuppressMouseUntil || 0) > performance.now()) {
-                  clearTimeout(controller.pendingClickTimer);
-                  controller.pendingClickTimer = null;
-                  controller.leftDownTime = null;
-                  controller.rightDownTime = null;
-                  return;
-                }
-                if (controller.isExternalGizmoBusy?.(event)) return;
-                if (controller.domElement && typeof controller.domElement.focus === 'function') {
-                  try { controller.domElement.focus({ preventScroll: true }); } catch (e) {}
-                }
-                if (controller.keyScope && typeof controller.keyScope.activate === 'function') {
-                  controller.keyScope.activate();
-                }
+                  if (event.defaultPrevented || event._accuCadHandled || event._lunoControlHandled) return;
+                  if ((controller.domElement?._lunoSuppressMouseUntil || 0) > performance.now()) {
+                    clearTimeout(controller.pendingClickTimer);
+                    controller.pendingClickTimer = null;
+                    controller.leftDownTime = null;
+                    controller.rightDownTime = null;
+                    return;
+                  }
+                  if (controller.isExternalGizmoBusy?.(event)) return;
+                  if (controller.domElement && typeof controller.domElement.focus === 'function') {
+                    try { controller.domElement.focus({ preventScroll: true }); } catch (e) {}
+                  }
+                  if (controller.keyScope && typeof controller.keyScope.activate === 'function') {
+                    controller.keyScope.activate();
+                  }
 
-                if (controller.viewModeActive) {
+                  // Even in View/Orbit mode, allow Middle-Click OR Both-Button Chord to fire Tentative Snap!
+                  if (controller.viewModeActive || controller.accuDrawActive === false) {
+                    const isBoth = (event.buttons & 3) === 3;
+                    const nowV = performance.now();
+                    if (event.button === 1 || isBoth ||
+                      (event.button === 2 && controller.leftDownTime !== null && nowV - controller.leftDownTime < 220) ||
+                      (event.button === 0 && controller.rightDownTime !== null && nowV - controller.rightDownTime < 220)
+                    ) {
+                      if (typeof TentativePointHandler !== 'undefined') {
+                        TentativePointHandler._clearTentativePoint(controller, true);
+                        TentativePointHandler.handleTentativePoint(controller, event);
+                      }
+                      controller.leftDownTime = null;
+                      controller.rightDownTime = null;
+                      return;
+                    }
+                    if (event.button === 0) controller.leftDownTime = nowV;
+                    if (event.button === 2) controller.rightDownTime = nowV;
+                    controller._pointerDragState = {
+                      button: event.button,
+                      startX: event.clientX,
+                      startY: event.clientY,
+                      lastX: event.clientX,
+                      lastY: event.clientY,
+                      isDragging: false,
+                      chordFired: false,
+                      allowBgDrag: true,
+                      isViewOnly: true,
+                      downTime: nowV
+                    };
+                    return;
+                  }
+
+                  const viewMode = controller.viewControlMode || 'modifiers';
+                  const cmd = controller.activeCommand;
+                  const isMidAction = Boolean(cmd?.isMidAction?.());
+                  const hasPickTarget = Boolean(cmd?.hasPickableUnderPointer?.(controller, event));
+                  const suppressLegacyTent = Boolean(cmd?.suppressLegacyTentative);
+                  const chordWindow = Math.max(120, controller.chordThreshold || 120);
+
                   controller._pointerDragState = {
                     button: event.button,
                     startX: event.clientX,
@@ -92,129 +130,105 @@ class EventHandlers {
                     lastY: event.clientY,
                     isDragging: false,
                     chordFired: false,
-                    allowBgDrag: true,
-                    isViewOnly: true,
+                    allowBgDrag: viewMode === 'smart-background' && !isMidAction && !hasPickTarget,
                     downTime: performance.now()
                   };
-                  return;
-                }
 
-                const viewMode = controller.viewControlMode || 'modifiers';
-                const cmd = controller.activeCommand;
-                const isMidAction = Boolean(cmd?.isMidAction?.());
-                const hasPickTarget = Boolean(cmd?.hasPickableUnderPointer?.(controller, event));
-                const suppressLegacyTent = Boolean(cmd?.suppressLegacyTentative);
-                const chordWindow = Math.max(120, controller.chordThreshold || 120);
-
-                controller._pointerDragState = {
-                  button: event.button,
-                  startX: event.clientX,
-                  startY: event.clientY,
-                  lastX: event.clientX,
-                  lastY: event.clientY,
-                  isDragging: false,
-                  chordFired: false,
-                  allowBgDrag: viewMode === 'smart-background' && !isMidAction && !hasPickTarget,
-                  downTime: performance.now()
-                };
-
-                if (event.altKey || event.shiftKey || event.metaKey) {
-                  return;
-                }
-
-                const now = performance.now();
-                const isBothButtons = (event.buttons & 3) === 3;
-
-                // Middle mouse button tap = quick 1-button Tentative Snap in modifiers/smart-background
-                if (event.button === 1 && !suppressLegacyTent && (viewMode === 'modifiers' || viewMode === 'smart-background')) {
-                  event.preventDefault();
-                  clearTimeout(controller.pendingClickTimer);
-                  controller.pendingClickTimer = null;
-                  if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
-                  if (typeof TentativePointHandler !== 'undefined') {
-                    TentativePointHandler._clearTentativePoint(controller, true);
-                    TentativePointHandler.handleTentativePoint(controller, event);
+                  if (event.altKey || event.shiftKey || event.metaKey) {
+                    return;
                   }
-                  return;
-                }
 
-                if (event.button === 0) {
-                  controller.leftDownTime = now;
+                  const now = performance.now();
+                  const isBothButtons = (event.buttons & 3) === 3;
 
-                  if (
-                    !suppressLegacyTent && (
-                      isBothButtons ||
-                      (controller.rightDownTime !== null &&
-                        now - controller.rightDownTime < chordWindow)
-                    )
-                  ) {
+                  if (event.button === 1 && !suppressLegacyTent && (viewMode === 'modifiers' || viewMode === 'smart-background')) {
                     event.preventDefault();
                     clearTimeout(controller.pendingClickTimer);
                     controller.pendingClickTimer = null;
                     if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
-
                     if (typeof TentativePointHandler !== 'undefined') {
                       TentativePointHandler._clearTentativePoint(controller, true);
                       TentativePointHandler.handleTentativePoint(controller, event);
                     }
-
-                    controller.leftDownTime = null;
-                    controller.rightDownTime = null;
-                  } else if (!isBothButtons && viewMode === 'modifiers') {
-                    clearTimeout(controller.pendingClickTimer);
-                    controller.pendingClickTimer = setTimeout(() => {
-                      if (
-                        (controller.domElement?._lunoSuppressMouseUntil || 0) <= performance.now() &&
-                        controller.leftDownTime !== null &&
-                        controller.rightDownTime === null &&
-                        (!controller._pointerDragState || !controller._pointerDragState.isDragging)
-                      ) {
-                        this._processSingleLeftClick(controller, event);
-                        controller.leftDownTime = null;
-                      }
-                      controller.pendingClickTimer = null;
-                    }, chordWindow);
+                    return;
                   }
-                } else if (event.button === 2) {
-                  controller.rightDownTime = now;
 
-                  if (
-                    !suppressLegacyTent && (
-                      isBothButtons ||
-                      (controller.leftDownTime !== null &&
-                        now - controller.leftDownTime < chordWindow)
-                    )
-                  ) {
-                    event.preventDefault();
-                    clearTimeout(controller.pendingClickTimer);
-                    controller.pendingClickTimer = null;
-                    if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
+                  if (event.button === 0) {
+                    controller.leftDownTime = now;
 
-                    if (typeof TentativePointHandler !== 'undefined') {
-                      TentativePointHandler._clearTentativePoint(controller, true);
-                      TentativePointHandler.handleTentativePoint(controller, event);
-                    }
-
-                    controller.leftDownTime = null;
-                    controller.rightDownTime = null;
-                  } else if (!isBothButtons && !suppressLegacyTent && viewMode === 'modifiers') {
-                    clearTimeout(controller.pendingClickTimer);
-                    controller.pendingClickTimer = setTimeout(() => {
-                      if (
-                        (controller.domElement?._lunoSuppressMouseUntil || 0) <= performance.now() &&
-                        controller.rightDownTime !== null &&
-                        controller.leftDownTime === null &&
-                        (!controller._pointerDragState || !controller._pointerDragState.isDragging)
-                      ) {
-                        this._processSingleRightClick(controller, event);
-                        controller.rightDownTime = null;
-                      }
+                    if (
+                      !suppressLegacyTent && (
+                        isBothButtons ||
+                        (controller.rightDownTime !== null &&
+                          now - controller.rightDownTime < chordWindow)
+                      )
+                    ) {
+                      event.preventDefault();
+                      clearTimeout(controller.pendingClickTimer);
                       controller.pendingClickTimer = null;
-                    }, chordWindow);
+                      if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
+
+                      if (typeof TentativePointHandler !== 'undefined') {
+                        TentativePointHandler._clearTentativePoint(controller, true);
+                        TentativePointHandler.handleTentativePoint(controller, event);
+                      }
+
+                      controller.leftDownTime = null;
+                      controller.rightDownTime = null;
+                    } else if (!isBothButtons && viewMode === 'modifiers') {
+                      clearTimeout(controller.pendingClickTimer);
+                      controller.pendingClickTimer = setTimeout(() => {
+                        if (
+                          (controller.domElement?._lunoSuppressMouseUntil || 0) <= performance.now() &&
+                          controller.leftDownTime !== null &&
+                          controller.rightDownTime === null &&
+                          (!controller._pointerDragState || !controller._pointerDragState.isDragging)
+                        ) {
+                          this._processSingleLeftClick(controller, event);
+                          controller.leftDownTime = null;
+                        }
+                        controller.pendingClickTimer = null;
+                      }, chordWindow);
+                    }
+                  } else if (event.button === 2) {
+                    controller.rightDownTime = now;
+
+                    if (
+                      !suppressLegacyTent && (
+                        isBothButtons ||
+                        (controller.leftDownTime !== null &&
+                          now - controller.leftDownTime < chordWindow)
+                      )
+                    ) {
+                      event.preventDefault();
+                      clearTimeout(controller.pendingClickTimer);
+                      controller.pendingClickTimer = null;
+                      if (controller._pointerDragState) controller._pointerDragState.chordFired = true;
+
+                      if (typeof TentativePointHandler !== 'undefined') {
+                        TentativePointHandler._clearTentativePoint(controller, true);
+                        TentativePointHandler.handleTentativePoint(controller, event);
+                      }
+
+                      controller.leftDownTime = null;
+                      controller.rightDownTime = null;
+                    } else if (!isBothButtons && !suppressLegacyTent && viewMode === 'modifiers') {
+                      clearTimeout(controller.pendingClickTimer);
+                      controller.pendingClickTimer = setTimeout(() => {
+                        if (
+                          (controller.domElement?._lunoSuppressMouseUntil || 0) <= performance.now() &&
+                          controller.rightDownTime !== null &&
+                          controller.leftDownTime === null &&
+                          (!controller._pointerDragState || !controller._pointerDragState.isDragging)
+                        ) {
+                          this._processSingleRightClick(controller, event);
+                          controller.rightDownTime = null;
+                        }
+                        controller.pendingClickTimer = null;
+                      }, chordWindow);
+                    }
                   }
                 }
-              }
-
   static handleMouseWheel(controller, event) {
               if (event.defaultPrevented || event._lunoWheelHandled) return;
               if (controller.accuDrawActive === false && controller.wheelZoomWhenInactive === false) return;
@@ -446,300 +460,308 @@ class EventHandlers {
           }
 
   static handleKeyDown(controller, event) {
-              if (event._accuCadHandled) return;
-              if (controller.accuDrawActive === false) return;
-              if (controller.isKeystrokeCaptureActive === false || controller.keyboardEnabled === false) {
-                return;
-              }
-              if (globalThis._cadPlanInstance?.aardvark?.isActive) {
-                return;
-              }
-
-              if (typeof BaseController !== 'undefined' && typeof BaseController.getActiveController === 'function') {
-                const active = BaseController.getActiveController();
-                if (active && active !== controller && !controller.keyScope) {
+                if (event._accuCadHandled) return;
+                if (controller.isKeystrokeCaptureActive === false || controller.keyboardEnabled === false) {
                   return;
                 }
-              }
+                if (globalThis._cadPlanInstance?.aardvark?.isActive) {
+                  return;
+                }
 
-              const target = event.target;
-              const isTextInput = target && (
-                target.tagName === 'INPUT' ||
-                target.tagName === 'TEXTAREA' ||
-                target.isContentEditable
-              );
-              if (isTextInput) {
-                return;
-              }
-
-              const dom = controller.domElement;
-              const extraContainers = controller.keyScope?.containers || [];
-              const isCanvasHovered = (dom && dom.matches && dom.matches(':hover')) ||
-                extraContainers.some(c => c && c.isConnected && c.matches && c.matches(':hover'));
-              const ae = typeof document !== 'undefined' ? document.activeElement : null;
-              const isCanvasFocused = (dom && (dom === ae || dom.contains(ae))) ||
-                extraContainers.some(c => c && c.isConnected && (c === ae || c.contains(ae)));
-              const activeScope = typeof KeyCommandHandler !== 'undefined' && KeyCommandHandler.getActiveScope
-                ? KeyCommandHandler.getActiveScope()
-                : null;
-              const isScopeActive = Boolean(controller.keyScope && activeScope === controller.keyScope);
-              const isDrawingActive = Boolean(controller.accuDrawActive && !controller.viewModeActive && dom?.isConnected);
-
-              if (!isDrawingActive && !isCanvasHovered && !isCanvasFocused && !isScopeActive) {
-                return;
-              }
-
-              if (event.key === 'Alt' || event.key === 'Meta') {
-                controller._ctrlDown = true;
-              }
-              if (event.key === 'Shift') {
-                controller._shiftDown = true;
-              }
-
-              if (event.ctrlKey || event.metaKey || event.altKey) {
-                return;
-              }
-
-              // If a higher-priority KeyCommandHandler scope (e.g. SmartPlane Manipulator) is active, yield cleanly
-              if (activeScope && controller.keyScope && activeScope !== controller.keyScope && activeScope.priority > (controller.keyScope.priority || 0)) {
-                return;
-              }
-
-              if (controller.viewModeActive) {
-                if (event.key === 'Escape') {
-                  const hasPending = typeof KeyCommandHandler !== 'undefined' &&
-                    KeyCommandHandler._resolveCandidateContexts?.().some(s => s.pendingFirstItem);
-                  if (!hasPending) {
-                    controller.onViewModeEscape?.();
+                if (typeof BaseController !== 'undefined' && typeof BaseController.getActiveController === 'function') {
+                  const active = BaseController.getActiveController();
+                  if (active && active !== controller && !controller.keyScope) {
+                    return;
                   }
                 }
-                return;
-              }
 
-              // Quick radius adjustment ([ / ] or { / }) for Capsule & Path fillet radius without touching dialogs
-              if (event.key === '[' || event.key === '{' || event.key === ']' || event.key === '}') {
-                event._accuCadHandled = true;
-                event.preventDefault();
-                event.stopPropagation();
-                const dir = (event.key === ']' || event.key === '}') ? 1 : -1;
-                const coarse = event.shiftKey || event.key === '{' || event.key === '}';
-                this._adjustCommandRadius(controller, dir, coarse);
-                return;
-              }
-
-              // If a 2-level KeyCommandHandler popup is waiting for its second keystroke, let it handle this key first!
-              const kchPending = controller.keyScope?.pendingFirstItem || (typeof KeyCommandHandler !== 'undefined' && KeyCommandHandler.pendingFirstItem);
-              if (kchPending) {
-                const kch = controller.keyScope || KeyCommandHandler;
-                const k = event.key === 'Escape' ? 'ESCAPE' : (event.key.length === 1 ? event.key.toUpperCase() : event.key);
-                if (k === 'ESCAPE') {
-                  kch.exit?.();
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
+                const target = event.target;
+                const isTextInput = target && (
+                  target.tagName === 'INPUT' ||
+                  target.tagName === 'TEXTAREA' ||
+                  target.isContentEditable
+                );
+                if (isTextInput) {
                   return;
                 }
-                if (kch.processKey(k)) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
+
+                const dom = controller.domElement;
+                const extraContainers = controller.keyScope?.containers || [];
+                const isCanvasHovered = (dom && dom.matches && dom.matches(':hover')) ||
+                  extraContainers.some(c => c && c.isConnected && c.matches && c.matches(':hover'));
+                const ae = typeof document !== 'undefined' ? document.activeElement : null;
+                const isCanvasFocused = (dom && (dom === ae || dom.contains(ae))) ||
+                  extraContainers.some(c => c && c.isConnected && (c === ae || c.contains(ae)));
+                const activeScope = typeof KeyCommandHandler !== 'undefined' && KeyCommandHandler.getActiveScope
+                  ? KeyCommandHandler.getActiveScope()
+                  : null;
+                const isScopeActive = Boolean(controller.keyScope && activeScope === controller.keyScope);
+                const isDrawingActive = Boolean(controller.accuDrawActive && !controller.viewModeActive && dom?.isConnected);
+
+                if (!isDrawingActive && !isCanvasHovered && !isCanvasFocused && !isScopeActive) {
                   return;
                 }
-              }
 
-              const logic = controller.accuDrawLogic;
-              const activeInput = controller.accuDraw?.ui?.inputs?.find(i => i.name === logic?.currentAxis) || null;
-              const diag = controller.accuDrawDiagnostics;
-
-              if (logic) {
-                if (/[0-9.\-+]/.test(event.key) && event.key.length === 1) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-
-                  if (!logic.inputActive) {
-                    logic.inputActive = true;
-                    logic.stickyFocus = true;
-                    logic.inputBuffer = '';
-                    if (activeInput) activeInput.caretIndex = 0;
-                    if (!logic.typingMouseAnchor) {
-                      logic.typingMouseAnchor = { ...logic.lastLocalDelta };
+                // Allow 'G' ("Go here & start tool") and '`'/'\' (Tentative Snap) even when AccuDraw is exited to View/Orbit mode!
+                if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+                  if (event.key === 'g' || event.key === 'G') {
+                    if (typeof controller.onGoOriginAndStart === 'function') {
+                      event._accuCadHandled = true;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const msg = controller.onGoOriginAndStart();
+                      if (msg && typeof globalThis.TentativePointHandler?._showSnapBadge === 'function') {
+                        globalThis.TentativePointHandler._showSnapBadge(controller, msg);
+                      }
+                      return;
                     }
                   }
-
-                  const buffer = logic.inputBuffer || '';
-                  const idx = activeInput ? activeInput.caretIndex : buffer.length;
-                  const newBuffer = buffer.slice(0, idx) + event.key + buffer.slice(idx);
-
-                  logic.inputBuffer = newBuffer;
-                  if (activeInput) activeInput.caretIndex = idx + 1;
-                  logic.isLocked[logic.currentAxis] = true;
-                  controller.accuDraw?.ui?.setLocked(logic.currentAxis, true);
-
-                  if (diag) {
-                    diag.logEvent('key:insert', `char="${event.key}" buffer="${newBuffer}"`);
-                  }
-
-                  logic.onUiValueChange(logic.currentAxis, newBuffer);
-                  if (activeInput) activeInput.renderText();
-                  if (typeof controller.onAccuDrawStateChange === 'function') {
-                    controller.onAccuDrawStateChange(logic);
-                  }
-                  return;
-                }
-
-                if (event.key === 'ArrowUp') {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (typeof logic.cycleValueHistory === 'function') {
-                    logic.cycleValueHistory(logic.currentAxis, 1);
-                  }
-                  return;
-                }
-
-                if (event.key === 'ArrowDown') {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (typeof logic.cycleValueHistory === 'function') {
-                    logic.cycleValueHistory(logic.currentAxis, -1);
-                  }
-                  return;
-                }
-
-                if (event.key === 'Backspace') {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-
-                  if (logic.inputActive) {
-                    const buffer = logic.inputBuffer || '';
-                    const idx = activeInput ? activeInput.caretIndex : buffer.length;
-                    if (idx > 0) {
-                      const newBuffer = buffer.slice(0, idx - 1) + buffer.slice(idx);
-                      logic.inputBuffer = newBuffer;
-                      if (activeInput) activeInput.caretIndex = idx - 1;
-
-                      if (newBuffer.length === 0) {
-                        logic.inputActive = false;
-                        logic.stickyFocus = false;
-                        logic.isLocked[logic.currentAxis] = false;
-                        controller.accuDraw?.ui?.setLocked(logic.currentAxis, false);
-                        controller.refreshMousePosition();
-                      } else {
-                        logic.onUiValueChange(logic.currentAxis, newBuffer);
-                      }
-                      if (activeInput) activeInput.renderText();
-                      if (typeof controller.onAccuDrawStateChange === 'function') {
-                        controller.onAccuDrawStateChange(logic);
-                      }
+                  if ((event.key === '`' || event.key === '\\') && (controller.viewModeActive || controller.accuDrawActive === false)) {
+                    if (controller._lastMousePosition && typeof globalThis.TentativePointHandler !== 'undefined') {
+                      event._accuCadHandled = true;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      globalThis.TentativePointHandler._clearTentativePoint(controller, true);
+                      globalThis.TentativePointHandler.handleTentativePoint(controller, controller._lastMousePosition);
+                      return;
                     }
-                  } else {
-                    const axis = logic.currentAxis;
-                    const rawDisp = activeInput
-                      ? parseFloat(activeInput.currentValueStr)
-                      : logic.toDisplay(axis, Number(logic.lastLocalDelta?.[axis]));
-                    if (!isNaN(rawDisp)) {
-                      const dec = axis === 'angle' ? 1 : (logic.unitDecimals ?? 4);
-                      let valStr = rawDisp.toFixed(dec);
-                      if (valStr.endsWith('.' + '0'.repeat(dec))) {
-                        valStr = Math.trunc(rawDisp).toString();
-                      }
-                      const truncatedStr = valStr.slice(0, -1);
+                  }
+                }
 
-                      logic.inputActive = true;
-                      logic.stickyFocus = true;
-                      logic.inputBuffer = truncatedStr;
-                      if (activeInput) activeInput.caretIndex = truncatedStr.length;
-                      logic.isLocked[axis] = true;
-                      controller.accuDraw?.ui?.setLocked(axis, true);
+                if (controller.accuDrawActive === false) return;
 
-                      logic.onUiValueChange(axis, truncatedStr);
-                      if (activeInput) activeInput.renderText();
+                if (event.key === 'Alt' || event.key === 'Meta') {
+                  controller._ctrlDown = true;
+                }
+                if (event.key === 'Shift') {
+                  controller._shiftDown = true;
+                }
+
+                if (event.ctrlKey || event.metaKey || event.altKey) {
+                  return;
+                }
+
+                if (activeScope && controller.keyScope && activeScope !== controller.keyScope && activeScope.priority > (controller.keyScope.priority || 0)) {
+                  return;
+                }
+
+                if (controller.viewModeActive) {
+                  if (event.key === 'Escape') {
+                    const hasPending = typeof KeyCommandHandler !== 'undefined' &&
+                      KeyCommandHandler._resolveCandidateContexts?.().some(s => s.pendingFirstItem);
+                    if (!hasPending) {
+                      controller.onViewModeEscape?.();
                     }
                   }
                   return;
                 }
 
-                if (event.key === 'ArrowLeft' && activeInput && logic.inputActive) {
+                if (event.key === '[' || event.key === '{' || event.key === ']' || event.key === '}') {
                   event._accuCadHandled = true;
                   event.preventDefault();
                   event.stopPropagation();
-                  activeInput.caretIndex = Math.max(0, activeInput.caretIndex - 1);
-                  activeInput.renderText();
+                  const dir = (event.key === ']' || event.key === '}') ? 1 : -1;
+                  const coarse = event.shiftKey || event.key === '{' || event.key === '}';
+                  this._adjustCommandRadius(controller, dir, coarse);
                   return;
                 }
 
-                if (event.key === 'ArrowRight' && activeInput && logic.inputActive) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const buffer = logic.inputBuffer || '';
-                  activeInput.caretIndex = Math.min(buffer.length, activeInput.caretIndex + 1);
-                  activeInput.renderText();
-                  return;
-                }
-
-                if (event.key === 'Enter' && logic.inputActive) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  logic.confirmInput();
-                  return;
-                }
-              }
-
-              if (event.key === 'Tab') {
-                if (controller.accuDrawLogic || controller.activeCommand) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const dir = event.shiftKey ? 'prev' : 'next';
-                  if (controller.accuDraw?.ui && typeof controller.accuDraw.ui.navigateField === 'function') {
-                    controller.accuDraw.ui.navigateField(dir);
-                  } else if (controller.accuDrawLogic) {
-                    controller.accuDrawLogic.handleInput('Tab');
-                  }
-                }
-                return;
-              }
-
-              if (event.key === 'Escape') {
-                if (controller.keyScope?.pendingFirstItem && controller.keyScope.exit?.()) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  return;
-                }
-
-                if (logic && logic.inputActive) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  logic.inputActive = false;
-                  logic.inputBuffer = '';
-                  logic.stickyFocus = false;
-                  logic.typingMouseAnchor = null;
-
-                  const currentAxis = logic.currentAxis;
-                  logic.isLocked[currentAxis] = false;
-                  if (controller.accuDraw?.ui) {
-                    controller.accuDraw.ui.setLocked(currentAxis, false);
-                    controller.accuDraw.ui.focusField(currentAxis);
-                  }
-                  controller.refreshMousePosition();
-                  return;
-                }
-
-                if (logic) {
-                  const currentAxis = logic.currentAxis;
-                  if (logic.isLocked[currentAxis]) {
+                const kchPending = controller.keyScope?.pendingFirstItem || (typeof KeyCommandHandler !== 'undefined' && KeyCommandHandler.pendingFirstItem);
+                if (kchPending) {
+                  const kch = controller.keyScope || KeyCommandHandler;
+                  const k = event.key === 'Escape' ? 'ESCAPE' : (event.key.length === 1 ? event.key.toUpperCase() : event.key);
+                  if (k === 'ESCAPE') {
+                    kch.exit?.();
                     event._accuCadHandled = true;
                     event.preventDefault();
                     event.stopPropagation();
-                    logic.isLocked[currentAxis] = false;
+                    return;
+                  }
+                  if (kch.processKey(k)) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                  }
+                }
+
+                const logic = controller.accuDrawLogic;
+                const activeInput = controller.accuDraw?.ui?.inputs?.find(i => i.name === logic?.currentAxis) || null;
+                const diag = controller.accuDrawDiagnostics;
+
+                if (logic) {
+                  if (/[0-9.\-+]/.test(event.key) && event.key.length === 1) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    if (!logic.inputActive) {
+                      logic.inputActive = true;
+                      logic.stickyFocus = true;
+                      logic.inputBuffer = '';
+                      if (activeInput) activeInput.caretIndex = 0;
+                      if (!logic.typingMouseAnchor) {
+                        logic.typingMouseAnchor = { ...logic.lastLocalDelta };
+                      }
+                    }
+
+                    const buffer = logic.inputBuffer || '';
+                    const idx = activeInput ? activeInput.caretIndex : buffer.length;
+                    const newBuffer = buffer.slice(0, idx) + event.key + buffer.slice(idx);
+
+                    logic.inputBuffer = newBuffer;
+                    if (activeInput) activeInput.caretIndex = idx + 1;
+                    logic.isLocked[logic.currentAxis] = true;
+                    controller.accuDraw?.ui?.setLocked(logic.currentAxis, true);
+
+                    if (diag) {
+                      diag.logEvent('key:insert', `char="${event.key}" buffer="${newBuffer}"`);
+                    }
+
+                    logic.onUiValueChange(logic.currentAxis, newBuffer);
+                    if (activeInput) activeInput.renderText();
+                    if (typeof controller.onAccuDrawStateChange === 'function') {
+                      controller.onAccuDrawStateChange(logic);
+                    }
+                    return;
+                  }
+
+                  if (event.key === 'ArrowUp') {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (typeof logic.cycleValueHistory === 'function') {
+                      logic.cycleValueHistory(logic.currentAxis, 1);
+                    }
+                    return;
+                  }
+
+                  if (event.key === 'ArrowDown') {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (typeof logic.cycleValueHistory === 'function') {
+                      logic.cycleValueHistory(logic.currentAxis, -1);
+                    }
+                    return;
+                  }
+
+                  if (event.key === 'Backspace') {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    if (logic.inputActive) {
+                      const buffer = logic.inputBuffer || '';
+                      const idx = activeInput ? activeInput.caretIndex : buffer.length;
+                      if (idx > 0) {
+                        const newBuffer = buffer.slice(0, idx - 1) + buffer.slice(idx);
+                        logic.inputBuffer = newBuffer;
+                        if (activeInput) activeInput.caretIndex = idx - 1;
+
+                        if (newBuffer.length === 0) {
+                          logic.inputActive = false;
+                          logic.stickyFocus = false;
+                          logic.isLocked[logic.currentAxis] = false;
+                          controller.accuDraw?.ui?.setLocked(logic.currentAxis, false);
+                          controller.refreshMousePosition();
+                        } else {
+                          logic.onUiValueChange(logic.currentAxis, newBuffer);
+                        }
+                        if (activeInput) activeInput.renderText();
+                        if (typeof controller.onAccuDrawStateChange === 'function') {
+                          controller.onAccuDrawStateChange(logic);
+                        }
+                      }
+                    } else {
+                      const axis = logic.currentAxis;
+                      const rawDisp = activeInput
+                        ? parseFloat(activeInput.currentValueStr)
+                        : logic.toDisplay(axis, Number(logic.lastLocalDelta?.[axis]));
+                      if (!isNaN(rawDisp)) {
+                        const dec = axis === 'angle' ? 1 : (logic.unitDecimals ?? 4);
+                        let valStr = rawDisp.toFixed(dec);
+                        if (valStr.endsWith('.' + '0'.repeat(dec))) {
+                          valStr = Math.trunc(rawDisp).toString();
+                        }
+                        const truncatedStr = valStr.slice(0, -1);
+
+                        logic.inputActive = true;
+                        logic.stickyFocus = true;
+                        logic.inputBuffer = truncatedStr;
+                        if (activeInput) activeInput.caretIndex = truncatedStr.length;
+                        logic.isLocked[axis] = true;
+                        controller.accuDraw?.ui?.setLocked(axis, true);
+
+                        logic.onUiValueChange(axis, truncatedStr);
+                        if (activeInput) activeInput.renderText();
+                      }
+                    }
+                    return;
+                  }
+
+                  if (event.key === 'ArrowLeft' && activeInput && logic.inputActive) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    activeInput.caretIndex = Math.max(0, activeInput.caretIndex - 1);
+                    activeInput.renderText();
+                    return;
+                  }
+
+                  if (event.key === 'ArrowRight' && activeInput && logic.inputActive) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const buffer = logic.inputBuffer || '';
+                    activeInput.caretIndex = Math.min(buffer.length, activeInput.caretIndex + 1);
+                    activeInput.renderText();
+                    return;
+                  }
+
+                  if (event.key === 'Enter' && logic.inputActive) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    logic.confirmInput();
+                    return;
+                  }
+                }
+
+                if (event.key === 'Tab') {
+                  if (controller.accuDrawLogic || controller.activeCommand) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const dir = event.shiftKey ? 'prev' : 'next';
+                    if (controller.accuDraw?.ui && typeof controller.accuDraw.ui.navigateField === 'function') {
+                      controller.accuDraw.ui.navigateField(dir);
+                    } else if (controller.accuDrawLogic) {
+                      controller.accuDrawLogic.handleInput('Tab');
+                    }
+                  }
+                  return;
+                }
+
+                if (event.key === 'Escape') {
+                  if (controller.keyScope?.pendingFirstItem && controller.keyScope.exit?.()) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                  }
+
+                  if (logic && logic.inputActive) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    logic.inputActive = false;
+                    logic.inputBuffer = '';
                     logic.stickyFocus = false;
+                    logic.typingMouseAnchor = null;
+
+                    const currentAxis = logic.currentAxis;
+                    logic.isLocked[currentAxis] = false;
                     if (controller.accuDraw?.ui) {
                       controller.accuDraw.ui.setLocked(currentAxis, false);
                       controller.accuDraw.ui.focusField(currentAxis);
@@ -747,48 +769,64 @@ class EventHandlers {
                     controller.refreshMousePosition();
                     return;
                   }
+
+                  if (logic) {
+                    const currentAxis = logic.currentAxis;
+                    if (logic.isLocked[currentAxis]) {
+                      event._accuCadHandled = true;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      logic.isLocked[currentAxis] = false;
+                      logic.stickyFocus = false;
+                      if (controller.accuDraw?.ui) {
+                        controller.accuDraw.ui.setLocked(currentAxis, false);
+                        controller.accuDraw.ui.focusField(currentAxis);
+                      }
+                      controller.refreshMousePosition();
+                      return;
+                    }
+                  }
+
+                  if (controller._helpDialog) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    controller._helpDialog.close();
+                    controller._helpDialog = null;
+                    return;
+                  }
+
+                  if (controller.activeCommand?.reset) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    controller.activeCommand.reset();
+                    return;
+                  }
                 }
 
-                if (controller._helpDialog) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  controller._helpDialog.close();
-                  controller._helpDialog = null;
-                  return;
+                if (controller.accuDrawLogic) {
+                  const handled = controller.accuDrawLogic.handleInput(event.key);
+                  if (handled) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                  }
                 }
 
-                if (controller.activeCommand?.reset) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  controller.activeCommand.reset();
-                  return;
+                const kch = controller.keyScope || (typeof KeyCommandHandler !== 'undefined' ? KeyCommandHandler : null);
+                if (kch) {
+                  const key = event.key === ' '
+                    ? 'SPACE'
+                    : (event.key === 'Enter' ? 'ENTER' : (event.key === 'Escape' ? 'ESCAPE' : (event.key.length === 1 ? event.key.toUpperCase() : event.key)));
+                  if (kch.processKey(key)) {
+                    event._accuCadHandled = true;
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
                 }
               }
-
-              if (controller.accuDrawLogic) {
-                const handled = controller.accuDrawLogic.handleInput(event.key);
-                if (handled) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  return;
-                }
-              }
-
-              const kch = controller.keyScope || (typeof KeyCommandHandler !== 'undefined' ? KeyCommandHandler : null);
-              if (kch) {
-                const key = event.key === ' '
-                  ? 'SPACE'
-                  : (event.key === 'Enter' ? 'ENTER' : (event.key === 'Escape' ? 'ESCAPE' : (event.key.length === 1 ? event.key.toUpperCase() : event.key)));
-                if (kch.processKey(key)) {
-                  event._accuCadHandled = true;
-                  event.preventDefault();
-                  event.stopPropagation();
-                }
-              }
-            }
   static handleKeyUp(controller, event) {
       // Absolute Release: Bypass completely if capturing is disabled
       if (controller.isKeystrokeCaptureActive === false) {

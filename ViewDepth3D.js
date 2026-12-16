@@ -87,57 +87,55 @@ class ViewDepth3D {
   }
 
   static zoomAtCursor(event, ctx = {}) {
-      const THREE = ctx.THREE || globalThis.THREE;
-      const camera = ctx.camera || ctx.threeDView?.camera;
-      const controls = ctx.controls || null;
-      const target = ctx.target || controls?.target || ctx.threeDView?.target;
-      const dom = ctx.domElement || ctx.renderer?.domElement;
-      if (!THREE || !camera || !target || !dom || !event) return false;
+        const THREE = ctx.THREE || globalThis.THREE;
+        const camera = ctx.camera || ctx.threeDView?.camera;
+        const controls = ctx.controls || null;
+        const target = ctx.target || controls?.target || ctx.threeDView?.target;
+        const dom = ctx.domElement || ctx.renderer?.domElement;
+        if (!THREE || !camera || !target || !dom || !event) return false;
 
-      const rect = dom.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return false;
+        const rect = dom.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
 
-      const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-      const zoomSpeed = ctx.zoomSpeed !== undefined ? ctx.zoomSpeed : 1.0;
-      const normDelta = Math.max(-2.5, Math.min(2.5, (event.deltaY || 0) / 100));
-      if (Math.abs(normDelta) < 1e-5) return false;
-      const s = Math.pow(1.12, normDelta * zoomSpeed);
+        const zoomSpeed = ctx.zoomSpeed !== undefined ? ctx.zoomSpeed : 1.0;
+        const normDelta = Math.max(-2.5, Math.min(2.5, (event.deltaY || 0) / 100));
+        if (Math.abs(normDelta) < 1e-5) return false;
+        const s = Math.pow(1.12, normDelta * zoomSpeed);
 
-      camera.updateMatrixWorld(true);
-      const viewDir = target.clone().sub(camera.position);
-      const dist = viewDir.length();
-      if (dist < 1e-6) return false;
-      viewDir.divideScalar(dist);
+        camera.updateMatrixWorld(true);
+        const viewDir = target.clone().sub(camera.position);
+        const dist = viewDir.length();
+        if (dist < 1e-6) return false;
+        viewDir.divideScalar(dist);
 
-      const rayOrigin = camera.position.clone();
-      const rayPt = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera);
-      const rayDir = rayPt.sub(rayOrigin).normalize();
+        const rayOrigin = camera.position.clone();
+        const rayPt = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera);
+        const rayDir = rayPt.sub(rayOrigin).normalize();
 
-      const denom = rayDir.dot(viewDir);
-      if (Math.abs(denom) < 1e-5) return false;
+        const denom = rayDir.dot(viewDir);
+        if (Math.abs(denom) < 1e-5) return false;
 
-      const tHit = target.clone().sub(rayOrigin).dot(viewDir) / denom;
-      if (tHit <= 0) return false;
+        const tHit = target.clone().sub(rayOrigin).dot(viewDir) / denom;
+        if (tHit <= 0) return false;
 
-      const pCursor = rayOrigin.clone().addScaledVector(rayDir, tHit);
+        const pCursor = rayOrigin.clone().addScaledVector(rayDir, tHit);
 
-      const minD = Math.max(0.15, controls?.minDistance || 0.15);
-      const maxD = (controls?.maxDistance && Number.isFinite(controls.maxDistance)) ? controls.maxDistance : 500;
-      const newDist = Math.max(minD, Math.min(maxD, dist * s));
-      const actualS = newDist / Math.max(1e-6, dist);
+        const minD = Math.max(0.02, controls?.minDistance || 0.03);
+        const maxD = (controls?.maxDistance && Number.isFinite(controls.maxDistance)) ? controls.maxDistance : 500;
+        const newDist = Math.max(minD, Math.min(maxD, dist * s));
+        const actualS = newDist / Math.max(1e-6, dist);
 
-      camera.position.sub(pCursor).multiplyScalar(actualS).add(pCursor);
-      target.sub(pCursor).multiplyScalar(actualS).add(pCursor);
-      camera.lookAt(target);
-      camera.updateMatrixWorld(true);
+        camera.position.sub(pCursor).multiplyScalar(actualS).add(pCursor);
+        target.sub(pCursor).multiplyScalar(actualS).add(pCursor);
+        camera.lookAt(target);
+        camera.updateMatrixWorld(true);
 
-      // Keep any active view wobble delta scaled in sync so the next frame stays seamlessly locked
-      controls?._scaleWobbleDelta?.(actualS);
-      return true;
-    }
-
+        controls?._scaleWobbleDelta?.(actualS);
+        return true;
+      }
   static attachCursorZoom(domElement, ctx = {}) {
       if (!domElement) return () => {};
       const controls = ctx.controls || null;

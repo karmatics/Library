@@ -212,183 +212,128 @@ class AccuDrawLogic {
   }
 
   handleInput(char) {
-      if (!this.active) return false;
-      const diag = this.baseController.accuDrawDiagnostics;
+        if (!this.active) return false;
+        const diag = this.baseController.accuDrawDiagnostics;
 
-      if (char === 'Escape') {
-        const isLocked =
-          this.isLocked.x ||
-          this.isLocked.y ||
-          this.isLocked.dist ||
-          this.isLocked.angle ||
-          this.isLocked.z;
-        const isTyping = this.inputActive;
+        if (char === 'Escape') {
+          const isLocked =
+            this.isLocked.x ||
+            this.isLocked.y ||
+            this.isLocked.dist ||
+            this.isLocked.angle ||
+            this.isLocked.z;
+          const isTyping = this.inputActive;
 
-        if (isLocked || isTyping) {
-          if (diag)
-            diag.logEvent(
-              'escape',
-              'clear all locks' +
-                (isTyping ? ' + cancel typing "' + this.inputBuffer + '"' : '')
-            );
-          this.inputActive = false;
-          this.inputBuffer = '';
-          this.stickyFocus = false;
-          this.typingMouseAnchor = null;
-          this.isLocked.x = false;
-          this.isLocked.y = false;
-          this.isLocked.z = false;
-          this.isLocked.dist = false;
-          this.isLocked.angle = false;
-          this.updateUiLocks();
-          this.baseController.refreshMousePosition();
-          return true;
-        }
-        return false;
-      }
-
-      if (char === 'Tab') {
-        if (this.inputActive) {
-          if (diag)
-            diag.logEvent(
-              'tab',
-              'confirm "' +
-                this.inputBuffer +
-                '" on ' +
-                this.currentAxis +
-                ', then switch'
-            );
-          this.confirmInput();
-        }
-        this.stickyFocus = true;
-        this.typingMouseAnchor = null;
-        const prevAxis = this.currentAxis;
-        if (this.mode === 'rectangular') {
-          this.currentAxis = this.currentAxis === 'x' ? 'y' : 'x';
-        } else if (this.mode === 'polar') {
-          this.currentAxis = this.currentAxis === 'dist' ? 'angle' : 'dist';
-        } else {
-          const order = ['x', 'y', 'dist', 'angle'];
-          const idx = order.indexOf(this.currentAxis);
-          this.currentAxis = order[(idx + 1) % order.length];
-        }
-        if (diag) diag.logEvent('tab', prevAxis + ' → ' + this.currentAxis);
-        this.inputActive = false;
-        this.inputBuffer = '';
-        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-          this.baseController.accuDraw.ui.focusField(this.currentAxis);
-        }
-        return true;
-      }
-
-      if (/[0-9.\-+]/.test(char)) {
-        if (!this.inputActive) {
-          this.inputBuffer = '';
-          this.inputActive = true;
-          this.stickyFocus = true;
-          this.typingMouseAnchor = { ...this.lastLocalDelta };
-          if (diag)
-            diag.logEvent(
-              'typing:start',
-              'axis=' +
-                this.currentAxis +
-                ' char="' +
-                char +
-                '" anchor=(' +
-                this.lastLocalDelta.x.toFixed(3) +
-                ',' +
-                this.lastLocalDelta.y.toFixed(3) +
-                ')'
-            );
-        }
-
-        this.inputBuffer += char;
-
-        let val = parseFloat(this.inputBuffer);
-        if (!isNaN(val)) {
-          val = this.inferDirectionalSign(this.currentAxis, val);
-          this.lockedValues[this.currentAxis] = this.fromDisplay(this.currentAxis, val);
-        } else {
-          if (this.inputBuffer !== '-' && this.inputBuffer !== '.') {
-            this.lockedValues[this.currentAxis] = 0;
-          }
-        }
-
-        this.isLocked[this.currentAxis] = true;
-
-        if (diag)
-          diag.logEvent(
-            'typing:char',
-            '"' +
-              this.inputBuffer +
-              '" → lock ' +
-              this.currentAxis +
-              '=' +
-              this.lockedValues[this.currentAxis]
-          );
-
-        if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-          this.baseController.accuDraw.ui.setLocked(this.currentAxis, true);
-          this.baseController.accuDraw.ui.updateValues({
-            [this.currentAxis]: this.inputBuffer,
-          });
-        }
-
-        if (this.baseController.refreshMousePosition) {
-          this.baseController.refreshMousePosition();
-        }
-        return true;
-      }
-
-      if (char === 'Backspace') {
-        if (this.inputActive) {
-          const prev = this.inputBuffer;
-          this.inputBuffer = this.inputBuffer.slice(0, -1);
-
-          if (this.inputBuffer.length === 0) {
+          if (isLocked || isTyping) {
             if (diag)
               diag.logEvent(
-                'typing:clear',
-                'backspaced from "' +
-                  prev +
-                  '" - cancel typing on ' +
-                  this.currentAxis
+                'escape',
+                'clear all locks' +
+                  (isTyping ? ' + cancel typing "' + this.inputBuffer + '"' : '')
               );
             this.inputActive = false;
+            this.inputBuffer = '';
             this.stickyFocus = false;
             this.typingMouseAnchor = null;
-            this.isLocked[this.currentAxis] = false;
-            this.lockedValues[this.currentAxis] = 0;
-          } else {
-            let val = parseFloat(this.inputBuffer);
-            if (!isNaN(val)) {
-              val = this.inferDirectionalSign(this.currentAxis, val);
-              this.lockedValues[this.currentAxis] = this.fromDisplay(this.currentAxis, val);
-            } else {
-              this.lockedValues[this.currentAxis] = 0;
-            }
+            this.isLocked.x = false;
+            this.isLocked.y = false;
+            this.isLocked.z = false;
+            this.isLocked.dist = false;
+            this.isLocked.angle = false;
+            this.updateUiLocks();
+            this.baseController.refreshMousePosition();
+            return true;
+          }
+          return false;
+        }
+
+        if (char === 'Tab') {
+          if (this.inputActive) {
             if (diag)
               diag.logEvent(
-                'typing:backspace',
-                '"' +
-                  prev +
-                  '" → "' +
+                'tab',
+                'confirm "' +
                   this.inputBuffer +
-                  '" lock=' +
-                  this.lockedValues[this.currentAxis]
+                  '" on ' +
+                  this.currentAxis +
+                  ', then switch'
+              );
+            this.confirmInput();
+          }
+          this.stickyFocus = true;
+          this.typingMouseAnchor = null;
+          const prevAxis = this.currentAxis;
+          if (this.mode === 'rectangular') {
+            this.currentAxis = this.currentAxis === 'x' ? 'y' : (this.currentAxis === 'y' ? 'z' : 'x');
+          } else if (this.mode === 'polar') {
+            this.currentAxis = this.currentAxis === 'dist' ? 'angle' : (this.currentAxis === 'angle' ? 'z' : 'dist');
+          } else {
+            const order = ['x', 'y', 'z', 'dist', 'angle'];
+            const idx = order.indexOf(this.currentAxis);
+            this.currentAxis = order[(idx + 1) % order.length];
+          }
+          if (diag) diag.logEvent('tab', prevAxis + ' → ' + this.currentAxis);
+          this.inputActive = false;
+          this.inputBuffer = '';
+          if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+            this.baseController.accuDraw.ui.focusField(this.currentAxis);
+          }
+          this.updateUiLocks();
+          this.baseController.refreshMousePosition?.();
+          return true;
+        }
+
+        if (/[0-9.\-+]/.test(char)) {
+          if (!this.inputActive) {
+            this.inputBuffer = '';
+            this.inputActive = true;
+            this.stickyFocus = true;
+            this.typingMouseAnchor = { ...this.lastLocalDelta };
+            if (diag)
+              diag.logEvent(
+                'typing:start',
+                'axis=' +
+                  this.currentAxis +
+                  ' char="' +
+                  char +
+                  '" anchor=(' +
+                  this.lastLocalDelta.x.toFixed(3) +
+                  ',' +
+                  this.lastLocalDelta.y.toFixed(3) +
+                  ')'
               );
           }
 
-          if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
-            this.baseController.accuDraw.ui.updateValues({
-              [this.currentAxis]: this.inputActive
-                ? this.inputBuffer
-                : this.toDisplay(this.currentAxis, this.lastLocalDelta[this.currentAxis]),
-            });
-            this.baseController.accuDraw.ui.setLocked(
-              this.currentAxis,
-              this.isLocked[this.currentAxis]
+          this.inputBuffer += char;
+
+          let val = parseFloat(this.inputBuffer);
+          if (!isNaN(val)) {
+            val = this.inferDirectionalSign(this.currentAxis, val);
+            this.lockedValues[this.currentAxis] = this.fromDisplay(this.currentAxis, val);
+          } else {
+            if (this.inputBuffer !== '-' && this.inputBuffer !== '.') {
+              this.lockedValues[this.currentAxis] = 0;
+            }
+          }
+
+          this.isLocked[this.currentAxis] = true;
+
+          if (diag)
+            diag.logEvent(
+              'typing:char',
+              '"' +
+                this.inputBuffer +
+                '" → lock ' +
+                this.currentAxis +
+                '=' +
+                this.lockedValues[this.currentAxis]
             );
+
+          if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+            this.baseController.accuDraw.ui.setLocked(this.currentAxis, true);
+            this.baseController.accuDraw.ui.updateValues({
+              [this.currentAxis]: this.inputBuffer,
+            });
           }
 
           if (this.baseController.refreshMousePosition) {
@@ -396,11 +341,67 @@ class AccuDrawLogic {
           }
           return true;
         }
+
+        if (char === 'Backspace') {
+          if (this.inputActive) {
+            const prev = this.inputBuffer;
+            this.inputBuffer = this.inputBuffer.slice(0, -1);
+
+            if (this.inputBuffer.length === 0) {
+              if (diag)
+                diag.logEvent(
+                  'typing:clear',
+                  'backspaced from "' +
+                    prev +
+                    '" - cancel typing on ' +
+                    this.currentAxis
+                );
+              this.inputActive = false;
+              this.stickyFocus = false;
+              this.typingMouseAnchor = null;
+              this.isLocked[this.currentAxis] = false;
+              this.lockedValues[this.currentAxis] = 0;
+            } else {
+              let val = parseFloat(this.inputBuffer);
+              if (!isNaN(val)) {
+                val = this.inferDirectionalSign(this.currentAxis, val);
+                this.lockedValues[this.currentAxis] = this.fromDisplay(this.currentAxis, val);
+              } else {
+                this.lockedValues[this.currentAxis] = 0;
+              }
+              if (diag)
+                diag.logEvent(
+                  'typing:backspace',
+                  '"' +
+                    prev +
+                    '" → "' +
+                    this.inputBuffer +
+                    '" lock=' +
+                    this.lockedValues[this.currentAxis]
+                );
+            }
+
+            if (this.baseController.accuDraw && this.baseController.accuDraw.ui) {
+              this.baseController.accuDraw.ui.updateValues({
+                [this.currentAxis]: this.inputActive
+                  ? this.inputBuffer
+                  : this.toDisplay(this.currentAxis, this.lastLocalDelta[this.currentAxis]),
+              });
+              this.baseController.accuDraw.ui.setLocked(
+                this.currentAxis,
+                this.isLocked[this.currentAxis]
+              );
+            }
+
+            if (this.baseController.refreshMousePosition) {
+              this.baseController.refreshMousePosition();
+            }
+            return true;
+          }
+        }
+
+        return false;
       }
-
-      return false;
-    }
-
   confirmInput() {
         const diag = this.baseController.accuDrawDiagnostics;
         const axis = this.currentAxis;
@@ -453,14 +454,19 @@ class AccuDrawLogic {
           this.baseController.refreshMousePosition();
         }
       }
-  toggleLock(axis) {
-    if (this.mode === 'rectangular' && (axis === 'dist' || axis === 'angle'))
-      return;
-    if (this.mode === 'polar' && (axis === 'x' || axis === 'y')) return;
-    this.isLocked[axis] = !this.isLocked[axis];
-    this.updateUiLocks();
-  }
 
+  toggleLock(axis) {
+      if (this.mode === 'rectangular' && (axis === 'dist' || axis === 'angle'))
+        return;
+      if (this.mode === 'polar' && (axis === 'x' || axis === 'y')) return;
+      const next = !this.isLocked[axis];
+      this.isLocked[axis] = next;
+      if (next && !this.inputActive && this.lastLocalDelta && Number.isFinite(this.lastLocalDelta[axis])) {
+        this.lockedValues[axis] = this.lastLocalDelta[axis];
+      }
+      this.updateUiLocks();
+      this.baseController.refreshMousePosition?.();
+    }
   setOrigin(newOrigin) {
     this.origin = newOrigin;
     this.isLocked.x = false;

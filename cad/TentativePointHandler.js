@@ -7,216 +7,220 @@ class TentativePointHandler {
   }
 
   static handleTentativePoint(controller, event) {
-                this.initStatics();
-                const canvas = controller.domElement;
-                const canvasRect = canvas.getBoundingClientRect();
-                if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+                  this.initStatics();
+                  const canvas = controller.domElement;
+                  const canvasRect = canvas.getBoundingClientRect();
+                  if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
-                const camera = controller.view.camera;
-                const mouse = new THREE.Vector2(
-                  ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
-                  -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
-                );
-
-                const proj = new THREE.Vector3();
-                const candidates = [];
-                const seenPts = new Set();
-                const addCandidate = (cand) => {
-                  if (!cand || !Array.isArray(cand.point) || cand.point.length < 3) return;
-                  const k = `${cand.point[0].toFixed(4)}_${cand.point[1].toFixed(4)}_${cand.point[2].toFixed(4)}`;
-                  if (seenPts.has(k)) return;
-                  seenPts.add(k);
-                  candidates.push(cand);
-                };
-
-                // Tier 0: All VISIBLE explicit CAD elements (LabeledPoints A/B/C, Paths, Curves, Cross-Sections)
-                const activeCommand = controller.activeCommand;
-                const tempElement = activeCommand ? activeCommand.tempElement : null;
-                for (const el of (controller.cadElements || [])) {
-                  const isSelfSnap = (el === tempElement && activeCommand && activeCommand.allowSelfSnap);
-                  if (el === tempElement && !isSelfSnap) continue;
-                  if (el.visible === false) continue;
-                  if (!el?.threejsObject || (!el.threejsObject.visible && !isSelfSnap)) continue;
-                  if (!Array.isArray(el.points) || el.points.length === 0) continue;
-
-                  const res = this._findClosestVertexScreenSpace(controller, el, event.clientX, event.clientY, 26);
-                  if (res && res.point) {
-                    const lbl = el.type === 'point'
-                      ? `Point ${el.label || el.name || ''}`
-                      : (el.name ? `${el.name} ${res.label}` : (res.label || 'CAD Vertex'));
-                    addCandidate({
-                      tier: el.type === 'point' ? -1 : 0,
-                      distSq: res.distSq,
-                      element: el,
-                      point: res.point.slice(),
-                      label: lbl.trim(),
-                      normal: null
-                    });
-                  }
-                }
-
-                // Tier 1: Explicit visible scene landmarks (e.g. TruckBlockout X=0 midline & feature points)
-                for (const lm of this._collectSceneLandmarks(controller)) {
-                  proj.set(lm.point[0], lm.point[1], lm.point[2]).project(camera);
-                  if (proj.z < -1 || proj.z > 1) continue;
-                  const sx = (proj.x * 0.5 + 0.5) * canvasRect.width + canvasRect.left;
-                  const sy = (1 - (proj.y * 0.5 + 0.5)) * canvasRect.height + canvasRect.top;
-                  const d2 = (sx - event.clientX) ** 2 + (sy - event.clientY) ** 2;
-                  if (d2 < 24 * 24) {
-                    const lbl = lm.onMidline && !String(lm.label || '').toLowerCase().includes('midline')
-                      ? `[Midline] ${lm.label || 'Point'}`
-                      : (lm.label || 'Landmark');
-                    addCandidate({
-                      tier: 1,
-                      distSq: lm.onMidline ? d2 * 0.85 : d2,
-                      element: lm.element,
-                      point: lm.point.slice(),
-                      label: lbl,
-                      normal: lm.normal || null
-                    });
-                  }
-                }
-
-                // Tier 2 / 3: Raycast ALL visible intersections (lines & meshes)
-                const raycaster = new THREE.Raycaster();
-                const compassSize = controller.accuDraw?.options?.size || 1;
-                raycaster.params.Line.threshold = Math.max(0.005, Math.min(0.08, 0.14 * compassSize));
-                raycaster.setFromCamera(mouse, camera);
-
-                const candidateObjects = this._getSnappableThreeObjects(controller);
-                const intersections = raycaster.intersectObjects(candidateObjects, true).filter((hit) => {
-                  let cur = hit.object;
-                  while (cur) {
-                    if (!cur.visible) return false;
-                    if (
-                      cur.userData?.isPickable === false ||
-                      cur.userData?.isWireCage ||
-                      cur.userData?.isInspectorOverlay ||
-                      cur.userData?.isInspectorHelper ||
-                      cur.userData?.isLayerOverlay ||
-                      cur.userData?.isCompassPart ||
-                      cur.userData?.isTentativeMarker ||
-                      cur.type === 'GridHelper'
-                    ) {
-                      return false;
-                    }
-                    cur = cur.parent;
-                  }
-                  return true;
-                });
-
-                for (const hit of intersections) {
-                  const hitObj = hit.object;
-                  let ownerEl = this._findOwnerElement(controller, hitObj);
-                  if (ownerEl && ownerEl.visible === false) continue;
-                  if (!ownerEl && (hitObj.isMesh || hitObj.isLine || hitObj.isLineSegments)) {
-                    ownerEl = {
-                      threejsObject: hitObj,
-                      isExternalModel: true,
-                      type: hitObj.isMesh ? 'mesh' : 'line',
-                      points: []
-                    };
-                  }
-                  if (!ownerEl) continue;
-
-                  let norm = null;
-                  if (hit.face && hitObj.isMesh) {
-                    const wn = hit.face.normal.clone().transformDirection(hitObj.matrixWorld).normalize();
-                    norm = [wn.x, wn.y, wn.z];
-                  }
-
-                  const isPassThrough = Boolean(hitObj.userData?.isWireframePassThrough);
-
-                  if (hitObj.isLine || hitObj.isLineSegments) {
-                    const lineSnap = this._extractSmartLineSnapPoint(hitObj, hit, camera, canvasRect, event.clientX, event.clientY);
-                    if (lineSnap) {
-                      addCandidate({
-                        tier: 2,
-                        distSq: hit.distance * hit.distance,
-                        element: ownerEl,
-                        point: lineSnap.point,
-                        label: `${hitObj.userData?.partName || hitObj.name || 'Curve'} ${lineSnap.label}`,
-                        normal: norm
-                      });
-                    }
-                  } else if (hitObj.isMesh) {
-                    const smartSnap = this._extractSmartMeshSnapPoint(hitObj, hit, camera, canvasRect, event.clientX, event.clientY);
-                    if (smartSnap) {
-                      addCandidate({
-                        tier: isPassThrough ? 4 : 3,
-                        distSq: hit.distance * hit.distance,
-                        element: ownerEl,
-                        point: smartSnap.point,
-                        label: `${hitObj.userData?.partName || hitObj.name || 'Mesh'} ${smartSnap.label}`,
-                        normal: norm
-                      });
-                    }
-                  }
-                }
-
-                candidates.sort((a, b) => (a.tier - b.tier) || (a.distSq - b.distSq));
-
-                if (candidates.length > 0) {
-                  controller._tentativeMissCount = 0;
-                  this._clearAllSnapPointsOverlay(controller);
-                  this._clearTentativeMissMarker(controller);
-
-                  const now = performance.now();
-                  const prevClick = controller._tentativeCycleClick;
-                  const sameSpot = Boolean(
-                    prevClick &&
-                    (now - prevClick.at) < 3000 &&
-                    Math.hypot(event.clientX - prevClick.x, event.clientY - prevClick.y) <= 14
+                  const camera = controller.view.camera;
+                  camera.updateMatrixWorld(true);
+                  const mouse = new THREE.Vector2(
+                    ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
+                    -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1
                   );
 
-                  let idx = 0;
-                  if (sameSpot && candidates.length > 1) {
-                    idx = ((controller._tentativeCycleIdx || 0) + 1) % candidates.length;
+                  const proj = new THREE.Vector3();
+                  const candidates = [];
+                  const seenPts = new Set();
+                  const addCandidate = (cand) => {
+                    if (!cand || !Array.isArray(cand.point) || cand.point.length < 3) return;
+                    const k = `${cand.point[0].toFixed(4)}_${cand.point[1].toFixed(4)}_${cand.point[2].toFixed(4)}`;
+                    if (seenPts.has(k)) return;
+                    seenPts.add(k);
+                    candidates.push(cand);
+                  };
+
+                  // Tier 0: All VISIBLE explicit CAD elements (LabeledPoints A/B/C, SoftLine Paths, Curves, Cross-Sections)
+                  const activeCommand = controller.activeCommand;
+                  const tempElement = activeCommand ? activeCommand.tempElement : null;
+                  for (const el of (controller.cadElements || [])) {
+                    const isSelfSnap = (el === tempElement && activeCommand && activeCommand.allowSelfSnap);
+                    if (el === tempElement && !isSelfSnap) continue;
+                    if (el.visible === false) continue;
+                    if (!el?.threejsObject || (!el.threejsObject.visible && !isSelfSnap)) continue;
+                    if (!Array.isArray(el.points) || el.points.length === 0) continue;
+
+                    const res = this._findClosestVertexScreenSpace(controller, el, event.clientX, event.clientY, 40);
+                    if (res && res.point) {
+                      const lbl = el.type === 'point'
+                        ? `Point ${el.label || el.name || ''}`
+                        : (el.name ? `${el.name} ${res.label}` : (res.label || 'CAD Vertex'));
+                      addCandidate({
+                        tier: el.type === 'point' ? -1 : 0,
+                        distSq: res.distSq,
+                        element: el,
+                        point: res.point.slice(),
+                        label: lbl.trim(),
+                        normal: null
+                      });
+                    }
                   }
-                  controller._tentativeCycleIdx = idx;
-                  controller._tentativeCycleClick = { x: event.clientX, y: event.clientY, at: now };
 
-                  const chosen = candidates[idx];
-                  this._updateHighlighting(controller, chosen.element, 0x00ffff);
-                  controller._tentativeOriginalPoint = chosen.point.slice();
-                  controller._tentativeNormal = chosen.normal;
+                  // Tier 1: Explicit visible scene landmarks (e.g. TruckBlockout X=0 midline & feature points)
+                  for (const lm of this._collectSceneLandmarks(controller)) {
+                    proj.set(lm.point[0], lm.point[1], lm.point[2]).project(camera);
+                    if (proj.z < -1 || proj.z > 1) continue;
+                    const sx = (proj.x * 0.5 + 0.5) * canvasRect.width + canvasRect.left;
+                    const sy = (1 - (proj.y * 0.5 + 0.5)) * canvasRect.height + canvasRect.top;
+                    const d2 = (sx - event.clientX) ** 2 + (sy - event.clientY) ** 2;
+                    if (d2 < 32 * 32) {
+                      const lbl = lm.onMidline && !String(lm.label || '').toLowerCase().includes('midline')
+                        ? `[Midline] ${lm.label || 'Point'}`
+                        : (lm.label || 'Landmark');
+                      addCandidate({
+                        tier: 1,
+                        distSq: lm.onMidline ? d2 * 0.85 : d2,
+                        element: lm.element,
+                        point: lm.point.slice(),
+                        label: lbl,
+                        normal: lm.normal || null
+                      });
+                    }
+                  }
 
-                  const cycleTag = candidates.length > 1 ? ` [${idx + 1}/${candidates.length}]` : '';
-                  this._showSnapBadge(controller, `${chosen.label}${cycleTag}`, controller._tentativeOriginalPoint);
-                  this._updateTentativeMarker(controller, controller._tentativeOriginalPoint);
+                  // Tier 2 / 3: Raycast ALL visible intersections (lines, Line2, wireframe overlays, blueprint & meshes)
+                  const raycaster = new THREE.Raycaster();
+                  const compassSize = controller.accuDraw?.options?.size || 1;
+                  const lineThresh = Math.max(0.012, Math.min(0.10, 0.25 * compassSize));
+                  raycaster.params.Line.threshold = lineThresh;
+                  if (raycaster.params.Line2 !== undefined) {
+                    raycaster.params.Line2.threshold = lineThresh;
+                  }
+                  raycaster.setFromCamera(mouse, camera);
+
+                  const candidateObjects = this._getSnappableThreeObjects(controller);
+                  const intersections = raycaster.intersectObjects(candidateObjects, true).filter((hit) => {
+                    let cur = hit.object;
+                    while (cur) {
+                      if (!cur.visible) return false;
+                      if (
+                        (cur.userData?.isPickable === false && !cur.userData?.isWireframePassThrough) ||
+                        cur.userData?.isWireCage ||
+                        cur.userData?.isInspectorOverlay ||
+                        cur.userData?.isInspectorHelper ||
+                        cur.userData?.isCompassPart ||
+                        cur.userData?.isTentativeMarker ||
+                        cur.type === 'GridHelper'
+                      ) {
+                        return false;
+                      }
+                      cur = cur.parent;
+                    }
+                    return true;
+                  });
+
+                  for (const hit of intersections) {
+                    const hitObj = hit.object;
+                    let ownerEl = this._findOwnerElement(controller, hitObj);
+                    if (ownerEl && ownerEl.visible === false) continue;
+                    if (!ownerEl && (hitObj.isMesh || hitObj.isLine || hitObj.isLineSegments || hitObj.isLine2)) {
+                      ownerEl = {
+                        threejsObject: hitObj,
+                        isExternalModel: true,
+                        type: hitObj.isMesh ? 'mesh' : 'line',
+                        points: []
+                      };
+                    }
+                    if (!ownerEl) continue;
+
+                    let norm = null;
+                    if (hit.face && hitObj.isMesh) {
+                      const wn = hit.face.normal.clone().transformDirection(hitObj.matrixWorld).normalize();
+                      norm = [wn.x, wn.y, wn.z];
+                    }
+
+                    const isPassThrough = Boolean(hitObj.userData?.isWireframePassThrough || hitObj.userData?.isLayerOverlay);
+
+                    if (hitObj.isLine || hitObj.isLineSegments || hitObj.isLine2) {
+                      const lineSnap = this._extractSmartLineSnapPoint(hitObj, hit, camera, canvasRect, event.clientX, event.clientY);
+                      if (lineSnap) {
+                        addCandidate({
+                          tier: isPassThrough ? 3 : 2,
+                          distSq: hit.distance * hit.distance,
+                          element: ownerEl,
+                          point: lineSnap.point,
+                          label: `${hitObj.userData?.partName || hitObj.name || 'Line'} ${lineSnap.label}`,
+                          normal: norm
+                        });
+                      }
+                    } else if (hitObj.isMesh) {
+                      const smartSnap = this._extractSmartMeshSnapPoint(hitObj, hit, camera, canvasRect, event.clientX, event.clientY);
+                      if (smartSnap) {
+                        addCandidate({
+                          tier: isPassThrough ? 4 : 3,
+                          distSq: hit.distance * hit.distance,
+                          element: ownerEl,
+                          point: smartSnap.point,
+                          label: `${hitObj.userData?.partName || hitObj.name || 'Mesh'} ${smartSnap.label}`,
+                          normal: norm
+                        });
+                      }
+                    }
+                  }
+
+                  candidates.sort((a, b) => (a.tier - b.tier) || (a.distSq - b.distSq));
+
+                  if (candidates.length > 0) {
+                    controller._tentativeMissCount = 0;
+                    this._clearAllSnapPointsOverlay(controller);
+                    this._clearTentativeMissMarker(controller);
+
+                    const now = performance.now();
+                    const prevClick = controller._tentativeCycleClick;
+                    const sameSpot = Boolean(
+                      prevClick &&
+                      (now - prevClick.at) < 3500 &&
+                      Math.hypot(event.clientX - prevClick.x, event.clientY - prevClick.y) <= 18
+                    );
+
+                    let idx = 0;
+                    if (sameSpot && candidates.length > 1) {
+                      idx = ((controller._tentativeCycleIdx || 0) + 1) % candidates.length;
+                    }
+                    controller._tentativeCycleIdx = idx;
+                    controller._tentativeCycleClick = { x: event.clientX, y: event.clientY, at: now };
+
+                    const chosen = candidates[idx];
+                    this._updateHighlighting(controller, chosen.element, 0x00ffff);
+                    controller._tentativeOriginalPoint = chosen.point.slice();
+                    controller._tentativeNormal = chosen.normal;
+
+                    const cycleTag = candidates.length > 1 ? ` [${idx + 1}/${candidates.length}]` : '';
+                    this._showSnapBadge(controller, `${chosen.label}${cycleTag}`, controller._tentativeOriginalPoint);
+                    this._updateTentativeMarker(controller, controller._tentativeOriginalPoint);
+                    controller.refreshMousePosition();
+                    return;
+                  }
+
+                  // Nothing valid snappable under the tentative click!
+                  controller._tentativeCycleClick = null;
+                  controller._tentativeCycleIdx = 0;
+                  this._updateHighlighting(controller, null);
+                  controller._tentativeOriginalPoint = null;
+                  controller._tentativeNormal = null;
+                  this._updateTentativeMarker(controller, null);
+
+                  const now = performance.now();
+                  const withinWindow = controller._lastTentativeMissAt && (now - controller._lastTentativeMissAt) < 2500;
+                  controller._tentativeMissCount = withinWindow ? (controller._tentativeMissCount || 0) + 1 : 1;
+                  controller._lastTentativeMissAt = now;
+
+                  const missWorld = this._computeMissCursorWorld(controller, event);
+                  if (missWorld) {
+                    this._showTentativeMissMarker(controller, missWorld);
+                  }
+
+                  if (controller._tentativeMissCount >= 2) {
+                    const count = this._showAllAvailableSnapPoints(controller);
+                    this._showMissBadge(controller, count > 0
+                      ? `No point under cursor — showing ${count} snap points`
+                      : 'No snap points found in scene');
+                  } else {
+                    this._showMissBadge(controller, 'No snap point there (tap again to show all)');
+                  }
+
                   controller.refreshMousePosition();
-                  return;
                 }
-
-                // Nothing valid snappable under the tentative click!
-                controller._tentativeCycleClick = null;
-                controller._tentativeCycleIdx = 0;
-                this._updateHighlighting(controller, null);
-                controller._tentativeOriginalPoint = null;
-                controller._tentativeNormal = null;
-                this._updateTentativeMarker(controller, null);
-
-                const now = performance.now();
-                const withinWindow = controller._lastTentativeMissAt && (now - controller._lastTentativeMissAt) < 2500;
-                controller._tentativeMissCount = withinWindow ? (controller._tentativeMissCount || 0) + 1 : 1;
-                controller._lastTentativeMissAt = now;
-
-                const missWorld = this._computeMissCursorWorld(controller, event);
-                if (missWorld) {
-                  this._showTentativeMissMarker(controller, missWorld);
-                }
-
-                if (controller._tentativeMissCount >= 2) {
-                  const count = this._showAllAvailableSnapPoints(controller);
-                  this._showMissBadge(controller, count > 0
-                    ? `No point under cursor — showing ${count} snap points`
-                    : 'No snap points found in scene');
-                } else {
-                  this._showMissBadge(controller, 'No snap point there (tap again to show all)');
-                }
-
-                controller.refreshMousePosition();
-              }
   // NEW: Helper to find elements by checking distance to their line segments in 2D
 
   static _collectCandidateObjects(controller) {
@@ -637,55 +641,54 @@ class TentativePointHandler {
   }
 
   static _getSnappableThreeObjects(controller) {
-        const snappableObjects = [];
-        const activeCommand = controller.activeCommand;
-        const tempElement = activeCommand ? activeCommand.tempElement : null;
-        const previewShape = activeCommand ? activeCommand.previewShape : null;
+          const snappableObjects = [];
+          const activeCommand = controller.activeCommand;
+          const tempElement = activeCommand ? activeCommand.tempElement : null;
+          const previewShape = activeCommand ? activeCommand.previewShape : null;
 
-        controller.cadElements.forEach((element) => {
-          const isSelfSnap = (element === tempElement && activeCommand && activeCommand.allowSelfSnap);
-          if (element === tempElement && !isSelfSnap) return;
-          if (element.threejsObject) {
-            if (isSelfSnap || (!element.isTemporary && element.threejsObject.visible)) {
-              snappableObjects.push(element.threejsObject);
-            }
-          }
-        });
-
-        if (typeof ModelLoader !== 'undefined' && ModelLoader.currentModel) {
-          snappableObjects.push(ModelLoader.currentModel);
-        }
-
-        const isPreviewDescendant = (obj) => {
-          if (!previewShape) return false;
-          let cur = obj;
-          while (cur) {
-            if (cur === previewShape) return true;
-            cur = cur.parent;
-          }
-          return false;
-        };
-
-        if (controller.view && controller.view.scene) {
-          controller.view.scene.traverse((child) => {
-            if (
-              (child.isMesh || child.isLine || child.isLineSegments) &&
-              child.visible &&
-              child.type !== 'GridHelper' &&
-              child.userData.isPickable !== false &&
-              !child.userData.isCompassPart &&
-              !child.userData.isLayerOverlay &&
-              !child.userData.isTentativeMarker &&
-              !isPreviewDescendant(child) &&
-              !snappableObjects.includes(child)
-            ) {
-              snappableObjects.push(child);
+          controller.cadElements.forEach((element) => {
+            const isSelfSnap = (element === tempElement && activeCommand && activeCommand.allowSelfSnap);
+            if (element === tempElement && !isSelfSnap) return;
+            if (element.threejsObject) {
+              if (isSelfSnap || (!element.isTemporary && element.threejsObject.visible)) {
+                snappableObjects.push(element.threejsObject);
+              }
             }
           });
-        }
 
-        return snappableObjects;
-      }
+          if (typeof ModelLoader !== 'undefined' && ModelLoader.currentModel) {
+            snappableObjects.push(ModelLoader.currentModel);
+          }
+
+          const isPreviewDescendant = (obj) => {
+            if (!previewShape) return false;
+            let cur = obj;
+            while (cur) {
+              if (cur === previewShape) return true;
+              cur = cur.parent;
+            }
+            return false;
+          };
+
+          if (controller.view && controller.view.scene) {
+            controller.view.scene.traverse((child) => {
+              if (
+                (child.isMesh || child.isLine || child.isLineSegments) &&
+                child.visible &&
+                child.type !== 'GridHelper' &&
+                (child.userData.isPickable !== false || child.userData.isWireframePassThrough) &&
+                !child.userData.isCompassPart &&
+                !child.userData.isTentativeMarker &&
+                !isPreviewDescendant(child) &&
+                !snappableObjects.includes(child)
+              ) {
+                snappableObjects.push(child);
+              }
+            });
+          }
+
+          return snappableObjects;
+        }
   static _findClosestSnapPoint(controller, intersectionPoint) {
     let closestDistanceSq = Infinity;
     let bestSnap = null;
@@ -807,51 +810,98 @@ class TentativePointHandler {
     return bestResult;
   }
 
-  static _findClosestVertexScreenSpace(controller, element, clientX, clientY, maxRadiusPx = 28) {
-        if (!element.points || element.points.length === 0) return null;
+  static _findClosestVertexScreenSpace(controller, element, clientX, clientY, maxRadiusPx = 38) {
+          if (!element.points || element.points.length === 0) return null;
 
-        const camera = controller.view.camera;
-        const canvas = controller.domElement;
-        const rect = canvas.getBoundingClientRect();
+          const camera = controller.view.camera;
+          const canvas = controller.domElement;
+          const rect = canvas.getBoundingClientRect();
+          camera.updateMatrixWorld(true);
 
-        let closestDistSq = maxRadiusPx * maxRadiusPx;
-        let closestPt = null;
-        let closestLabel = null;
+          const toScreen = (pt) => {
+            if (!Array.isArray(pt) || pt.length < 3) return null;
+            const v = new THREE.Vector3(pt[0], pt[1], pt[2]).project(camera);
+            if (v.z < -1 || v.z > 1) return null;
+            return {
+              x: (v.x * 0.5 + 0.5) * rect.width + rect.left,
+              y: (1 - (v.y * 0.5 + 0.5)) * rect.height + rect.top
+            };
+          };
 
-        const vec = new THREE.Vector3();
-        const checkPt = (pt, label = null) => {
-          if (!Array.isArray(pt) || pt.length < 3) return;
-          vec.set(pt[0], pt[1], pt[2]);
-          vec.project(camera);
-          if (vec.z < -1 || vec.z > 1) return;
-          const screenX = (vec.x * 0.5 + 0.5) * rect.width + rect.left;
-          const screenY = (1 - (vec.y * 0.5 + 0.5)) * rect.height + rect.top;
-          const dSq = (screenX - clientX) ** 2 + (screenY - clientY) ** 2;
-          if (dSq < closestDistSq) {
-            closestDistSq = dSq;
-            closestPt = pt;
-            closestLabel = label;
-          }
-        };
+          let closestDistSq = maxRadiusPx * maxRadiusPx;
+          let closestPt = null;
+          let closestLabel = null;
 
-        for (let i = 0; i < element.points.length; i++) {
-          checkPt(element.points[i], 'Vertex');
-          if (i < element.points.length - 1) {
-            const a = element.points[i];
-            const b = element.points[i + 1];
-            if (Array.isArray(a) && Array.isArray(b)) {
-              checkPt([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, ((a[2] || 0) + (b[2] || 0)) * 0.5], 'Midpoint');
+          // 1. Direct vertex & midpoint proximity check
+          for (let i = 0; i < element.points.length; i++) {
+            const s = toScreen(element.points[i]);
+            if (s) {
+              const d2 = (s.x - clientX) ** 2 + (s.y - clientY) ** 2;
+              if (d2 < closestDistSq) {
+                closestDistSq = d2;
+                closestPt = element.points[i];
+                closestLabel = (i === 0 || i === element.points.length - 1) ? 'Endpoint' : 'Vertex';
+              }
+            }
+            if (i < element.points.length - 1) {
+              const a = element.points[i];
+              const b = element.points[i + 1];
+              if (Array.isArray(a) && Array.isArray(b)) {
+                const mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, ((a[2] || 0) + (b[2] || 0)) * 0.5];
+                const sm = toScreen(mid);
+                if (sm) {
+                  const d2m = (sm.x - clientX) ** 2 + (sm.y - clientY) ** 2;
+                  if (d2m < closestDistSq * 0.85) {
+                    closestDistSq = d2m;
+                    closestPt = mid;
+                    closestLabel = 'Midpoint';
+                  }
+                }
+              }
             }
           }
-        }
-        if (element.closed && element.points.length >= 2) {
-          const a = element.points[element.points.length - 1];
-          const b = element.points[0];
-          checkPt([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, ((a[2] || 0) + (b[2] || 0)) * 0.5], 'Midpoint');
-        }
 
-        return closestPt ? { point: closestPt, distSq: closestDistSq, label: closestLabel } : null;
-      }
+          // 2. Segment-near-end jump: if user clicks near a line segment, jump to its closest endpoint/vertex!
+          if (element.points.length >= 2) {
+            let segBestD2 = 30 * 30;
+            let segBestPt = null;
+            let segBestLabel = null;
+            const segCount = element.closed ? element.points.length : element.points.length - 1;
+            for (let i = 0; i < segCount; i++) {
+              const a = element.points[i];
+              const b = element.points[(i + 1) % element.points.length];
+              const sa = toScreen(a);
+              const sb = toScreen(b);
+              if (!sa || !sb) continue;
+              const vx = sb.x - sa.x, vy = sb.y - sa.y;
+              const len2 = vx * vx + vy * vy;
+              if (len2 < 1e-4) continue;
+              const t = Math.max(0, Math.min(1, ((clientX - sa.x) * vx + (clientY - sa.y) * vy) / len2));
+              const px = sa.x + t * vx, py = sa.y + t * vy;
+              const d2 = (px - clientX) ** 2 + (py - clientY) ** 2;
+              if (d2 < segBestD2) {
+                segBestD2 = d2;
+                if (t <= 0.35) {
+                  segBestPt = a;
+                  segBestLabel = i === 0 ? 'Endpoint' : 'Vertex';
+                } else if (t >= 0.65) {
+                  segBestPt = b;
+                  segBestLabel = (i + 1) === element.points.length - 1 ? 'Endpoint' : 'Vertex';
+                } else {
+                  segBestPt = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, ((a[2] || 0) + (b[2] || 0)) * 0.5];
+                  segBestLabel = 'Midpoint';
+                }
+              }
+            }
+            if (segBestPt && (!closestPt || segBestD2 < closestDistSq * 0.7)) {
+              closestPt = segBestPt;
+              closestDistSq = Math.min(closestDistSq, segBestD2);
+              closestLabel = segBestLabel;
+            }
+          }
+
+          return closestPt ? { point: closestPt, distSq: closestDistSq, label: closestLabel } : null;
+        }
   static _findClosestElementVertexScreenSpaceGlobal(
       controller,
       clientX,
@@ -1199,53 +1249,67 @@ class TentativePointHandler {
     }
 
   static _extractSmartLineSnapPoint(lineObj, hitIntersection, camera, canvasRect, clientX, clientY) {
-        const geo = lineObj?.geometry;
-        const pos = geo?.attributes?.position;
-        if (!pos || pos.count === 0) return null;
-        lineObj.updateMatrixWorld(true);
-        const worldMat = lineObj.matrixWorld;
+          const geo = lineObj?.geometry;
+          if (!geo) return null;
+          lineObj.updateMatrixWorld(true);
+          const worldMat = lineObj.matrixWorld;
+          const cands = [];
 
-        const cands = [];
-        const step = pos.count > 600 ? Math.ceil(pos.count / 600) : 1;
-        for (let i = 0; i < pos.count; i += step) {
-          const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(worldMat);
-          const tag = (i === 0 || i >= pos.count - step) ? 'Endpoint' : 'Vertex';
-          cands.push({ v, label: tag });
-        }
-        if (hitIntersection?.index !== undefined && hitIntersection.index < pos.count) {
-          const idx = hitIntersection.index;
-          const va = new THREE.Vector3().fromBufferAttribute(pos, idx).applyMatrix4(worldMat);
-          cands.push({ v: va, label: 'Vertex' });
-          if (idx + 1 < pos.count) {
-            const vb = new THREE.Vector3().fromBufferAttribute(pos, idx + 1).applyMatrix4(worldMat);
-            cands.push({ v: vb, label: 'Vertex' });
-            cands.push({ v: va.clone().add(vb).multiplyScalar(0.5), label: 'Midpoint' });
+          // Support BOTH standard BufferGeometry (attributes.position) AND Three.js Line2/LineGeometry (instanceStart/instanceEnd)!
+          const instStart = geo.attributes?.instanceStart;
+          const instEnd = geo.attributes?.instanceEnd;
+          const pos = geo.attributes?.position;
+
+          if (instStart && instEnd && instStart.count > 0) {
+            const step = instStart.count > 400 ? Math.ceil(instStart.count / 400) : 1;
+            for (let i = 0; i < instStart.count; i += step) {
+              const va = new THREE.Vector3(instStart.getX(i), instStart.getY(i), instStart.getZ(i)).applyMatrix4(worldMat);
+              const vb = new THREE.Vector3(instEnd.getX(i), instEnd.getY(i), instEnd.getZ(i)).applyMatrix4(worldMat);
+              cands.push({ v: va, label: i === 0 ? 'Endpoint' : 'Vertex' });
+              cands.push({ v: vb, label: i >= instStart.count - step ? 'Endpoint' : 'Vertex' });
+              cands.push({ v: va.clone().add(vb).multiplyScalar(0.5), label: 'Midpoint' });
+            }
+          } else if (pos && pos.count > 0) {
+            const step = pos.count > 600 ? Math.ceil(pos.count / 600) : 1;
+            for (let i = 0; i < pos.count; i += step) {
+              const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(worldMat);
+              const tag = (i === 0 || i >= pos.count - step) ? 'Endpoint' : 'Vertex';
+              cands.push({ v, label: tag });
+            }
+            if (hitIntersection?.index !== undefined && hitIntersection.index < pos.count) {
+              const idx = hitIntersection.index;
+              const va = new THREE.Vector3().fromBufferAttribute(pos, idx).applyMatrix4(worldMat);
+              cands.push({ v: va, label: 'Vertex' });
+              if (idx + 1 < pos.count) {
+                const vb = new THREE.Vector3().fromBufferAttribute(pos, idx + 1).applyMatrix4(worldMat);
+                cands.push({ v: vb, label: 'Vertex' });
+                cands.push({ v: va.clone().add(vb).multiplyScalar(0.5), label: 'Midpoint' });
+              }
+            }
           }
-        }
 
-        const proj = new THREE.Vector3();
-        let best = null;
-        let bestPx2 = 20 * 20;
-        for (const c of cands) {
-          proj.copy(c.v).project(camera);
-          if (proj.z < -1 || proj.z > 1) continue;
-          const sx = (proj.x * 0.5 + 0.5) * canvasRect.width + canvasRect.left;
-          const sy = (1 - (proj.y * 0.5 + 0.5)) * canvasRect.height + canvasRect.top;
-          const d2 = (sx - clientX) ** 2 + (sy - clientY) ** 2;
-          if (d2 < bestPx2) {
-            bestPx2 = d2;
-            best = { point: [c.v.x, c.v.y, c.v.z], label: c.label };
+          const proj = new THREE.Vector3();
+          let best = null;
+          let bestPx2 = 34 * 34;
+          for (const c of cands) {
+            proj.copy(c.v).project(camera);
+            if (proj.z < -1 || proj.z > 1) continue;
+            const sx = (proj.x * 0.5 + 0.5) * canvasRect.width + canvasRect.left;
+            const sy = (1 - (proj.y * 0.5 + 0.5)) * canvasRect.height + canvasRect.top;
+            const d2 = (sx - clientX) ** 2 + (sy - clientY) ** 2;
+            if (d2 < bestPx2) {
+              bestPx2 = d2;
+              best = { point: [c.v.x, c.v.y, c.v.z], label: c.label };
+            }
           }
+          if (!best && hitIntersection?.point) {
+            return {
+              point: [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z],
+              label: 'On Line'
+            };
+          }
+          return best;
         }
-        if (!best && hitIntersection?.point) {
-          return {
-            point: [hitIntersection.point.x, hitIntersection.point.y, hitIntersection.point.z],
-            label: 'On Line'
-          };
-        }
-        return best;
-      }
-
   static _computeMissCursorWorld(controller, event) {
         if (!controller?.view?.camera || !controller?.domElement || typeof GeneratePoint === 'undefined') {
           return controller?._lastWorldPoint ? controller._lastWorldPoint.slice() : null;

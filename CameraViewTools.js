@@ -220,130 +220,200 @@ class CameraViewTools {
   }
 
   static installCameraWobble(THREE, camera, controls, opts = {}) {
-    if (!THREE || !camera || !controls) return () => {};
-    if (controls._wobbleCleanup) return controls._wobbleCleanup;
+      if (!THREE || !camera || !controls) return () => {};
+      if (controls._wobbleCleanup) return controls._wobbleCleanup;
 
-    const origUpdate = controls.update.bind(controls);
-    const camDelta = new THREE.Vector3();
-    const tgtDelta = new THREE.Vector3();
-    let wobblePivot = null;
-    let phase = 0;
-    let lastTime = 0;
+      const origUpdate = controls.update.bind(controls);
+      const camDelta = new THREE.Vector3();
+      const tgtDelta = new THREE.Vector3();
+      const baseUp = new THREE.Vector3(0, 1, 0);
+      let hasActiveDelta = false;
+      let wobblePivot = null;
+      let phase = 0;
+      let radiusEase = 0;
+      let speedEase = 0;
+      let lastTime = 0;
+      let wasWantOn = false;
 
-    const clearStickyOnManualView = () => {
-      controls._stickyWobblePivot = null;
-    };
-    controls.addEventListener('start', clearStickyOnManualView);
-
-    const unwrap = () => {
-      if (camDelta.lengthSq() > 0) {
-        camera.position.sub(camDelta);
-        camDelta.set(0, 0, 0);
-      }
-      if (tgtDelta.lengthSq() > 0) {
-        controls.target.sub(tgtDelta);
-        tgtDelta.set(0, 0, 0);
-      }
-    };
-    controls._unwrapWobble = unwrap;
-    controls._scaleWobbleDelta = (s) => {
-      camDelta.multiplyScalar(s);
-      tgtDelta.multiplyScalar(s);
-    };
-
-    const forward = new THREE.Vector3();
-    const right = new THREE.Vector3();
-    const up = new THREE.Vector3();
-    const qYaw = new THREE.Quaternion();
-    const qPitch = new THREE.Quaternion();
-    const qWobble = new THREE.Quaternion();
-    const newCam = new THREE.Vector3();
-    const newTgt = new THREE.Vector3();
-
-    const resolveActiveWobblePivot = () => {
-      const manip = opts.getActiveManipulator ? opts.getActiveManipulator() : null;
-      if (manip && manip.group?.visible) {
+      const clearStickyOnManualView = () => {
         controls._stickyWobblePivot = null;
-        const isMoving = manip.isDragging?.() && manip.mode === 'planeFlip' && manip.planeFlipper?._drag?.subMode === 'move';
-        const pt = isMoving ? manip.planeFlipper._liveWorld : manip._anchorWorld;
-        return { point: pt, lockInstant: Boolean(manip.isDragging?.() || manip.isPlacing?.()) };
-      }
-      if (controls._stickyWobblePivot) {
-        return { point: controls._stickyWobblePivot, lockInstant: false };
-      }
-      return { point: controls.target, lockInstant: false };
-    };
+      };
+      controls.addEventListener('start', clearStickyOnManualView);
 
-    controls.update = () => {
-      unwrap();
-      const res = origUpdate();
+      const unwrap = () => {
+        if (!hasActiveDelta) return;
+        camera.position.sub(camDelta);
+        controls.target.sub(tgtDelta);
+        camera.up.copy(baseUp);
+        camera.lookAt(controls.target);
+        camera.updateMatrixWorld(true);
+        camDelta.set(0, 0, 0);
+        tgtDelta.set(0, 0, 0);
+        hasActiveDelta = false;
+      };
 
-      const now = performance.now();
-      const dtSec = lastTime ? Math.min(0.1, (now - lastTime) / 1000) : 0.016;
-      lastTime = now;
-
-      const st = opts.getSettings ? opts.getSettings() : {};
-      const amp = Number(st.oscillationRadius ?? 0.10);
-      const spd = Number(st.oscillationSpeed ?? 0.32);
-
-      if (st.oscillationEnabled && amp > 0.001) {
-        phase += dtSec * spd * Math.PI * 2 * 0.35;
-
-        const { point: desiredPivot, lockInstant } = resolveActiveWobblePivot();
-        if (!wobblePivot) {
-          wobblePivot = desiredPivot.clone();
-        } else if (lockInstant) {
-          wobblePivot.copy(desiredPivot);
-        } else {
-          wobblePivot.lerp(desiredPivot, Math.min(1, dtSec * 8.0));
-        }
-
-        forward.copy(controls.target).sub(camera.position);
-        const dist = forward.length();
-        if (dist > 0.05) {
-          forward.divideScalar(dist);
-          right.crossVectors(forward, camera.up);
-          if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
-          else right.normalize();
-          up.crossVectors(right, forward).normalize();
-
-          const yawRad = Math.cos(phase) * amp;
-          const pitchRad = Math.sin(phase) * amp;
-          qYaw.setFromAxisAngle(up, yawRad);
-          qPitch.setFromAxisAngle(right, pitchRad);
-          qWobble.multiplyQuaternions(qYaw, qPitch).normalize();
-
-          const P = wobblePivot;
-          newCam.copy(camera.position).sub(P).applyQuaternion(qWobble).add(P);
-          newTgt.copy(controls.target).sub(P).applyQuaternion(qWobble).add(P);
-
-          camDelta.copy(newCam).sub(camera.position);
-          tgtDelta.copy(newTgt).sub(controls.target);
-
-          camera.position.copy(newCam);
-          controls.target.copy(newTgt);
-          camera.lookAt(controls.target);
-        }
-      } else {
+      const commitAtRest = () => {
+        if (!hasActiveDelta) return;
+        camera.up.set(0, 1, 0);
+        camera.lookAt(controls.target);
+        camera.updateMatrixWorld(true);
+        camDelta.set(0, 0, 0);
+        tgtDelta.set(0, 0, 0);
+        hasActiveDelta = false;
         wobblePivot = null;
-      }
-      return res;
-    };
+        phase = 0;
+        radiusEase = 0;
+        speedEase = 0;
+      };
 
-    const cleanup = () => {
-      unwrap();
-      controls.removeEventListener('start', clearStickyOnManualView);
-      delete controls._stickyWobblePivot;
-      delete controls._unwrapWobble;
-      delete controls._scaleWobbleDelta;
-      delete controls._wobbleCleanup;
-      controls.update = origUpdate;
-      wobblePivot = null;
-    };
-    controls._wobbleCleanup = cleanup;
-    return cleanup;
-  }
+      controls._unwrapWobble = unwrap;
+      controls._isWobbleActive = () => hasActiveDelta || speedEase > 1e-4;
+      controls._scaleWobbleDelta = (s) => {
+        if (!hasActiveDelta) return;
+        camDelta.multiplyScalar(s);
+        tgtDelta.multiplyScalar(s);
+      };
 
+      const forward = new THREE.Vector3();
+      const right = new THREE.Vector3();
+      const up = new THREE.Vector3();
+      const qYaw = new THREE.Quaternion();
+      const qPitch = new THREE.Quaternion();
+      const qWobble = new THREE.Quaternion();
+      const newCam = new THREE.Vector3();
+      const newTgt = new THREE.Vector3();
+      const toPivot = new THREE.Vector3();
+
+      const resolveActiveWobblePivot = (baseDist) => {
+        const manip = opts.getActiveManipulator ? opts.getActiveManipulator() : null;
+        if (manip && manip.group?.visible) {
+          controls._stickyWobblePivot = null;
+          const isMoving = manip.isDragging?.() && manip.mode === 'planeFlip' && manip.planeFlipper?._drag?.subMode === 'move';
+          const pt = isMoving ? manip.planeFlipper._liveWorld : manip._anchorWorld;
+          return { point: pt, lockInstant: Boolean(manip.isDragging?.() || manip.isPlacing?.()) };
+        }
+        if (controls._stickyWobblePivot && controls._accuCadPaused) {
+          const p = controls._stickyWobblePivot;
+          toPivot.copy(p).sub(camera.position);
+          const fwdDot = toPivot.dot(forward);
+          const maxRange = Math.max(1.8, baseDist * 3.8);
+          if (
+            Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) &&
+            fwdDot > 0.005 && toPivot.length() <= maxRange
+          ) {
+            return { point: p, lockInstant: Boolean(controls._stickyWobbleInstant) };
+          }
+        }
+        return { point: controls.target, lockInstant: false };
+      };
+
+      controls.update = () => {
+        // If we were wobbling and just stopped coasting, commit the final settled pose in place (no snap-back!)
+        if (!wasWantOn && hasActiveDelta && speedEase <= 1e-4) {
+          commitAtRest();
+        }
+        unwrap();
+        const res = origUpdate();
+
+        const now = performance.now();
+        const dtSec = lastTime ? Math.min(0.06, Math.max(0.001, (now - lastTime) / 1000)) : 0.016;
+        lastTime = now;
+
+        const st = opts.getSettings ? opts.getSettings() : {};
+        const amp = Number(st.oscillationRadius ?? 0.085);
+        const spd = Number(st.oscillationSpeed ?? 0.42);
+        const wantOn = Boolean(st.oscillationEnabled && amp > 0.001);
+        const easeInSec = Math.max(0.2, Number(st.wobbleEaseInSec ?? 0.85));
+        const brakeSec = Math.max(0.08, Number(st.wobbleBrakeSec ?? 0.32));
+
+        if (wantOn) {
+          if (!wasWantOn && speedEase <= 1e-4) {
+            // Starting fresh from exact standstill at current camera pose:
+            // Set phase = PI/2 so sin/cos starts smoothly from 0 radius!
+            phase = 0;
+            radiusEase = 0;
+          }
+          radiusEase = Math.min(1, radiusEase + dtSec / easeInSec);
+          speedEase = Math.min(1, speedEase + dtSec / (easeInSec * 0.65));
+        } else {
+          // Gentle brake in place: keep current radius, slow angular velocity to 0!
+          speedEase = Math.max(0, speedEase - dtSec / brakeSec);
+        }
+        wasWantOn = wantOn;
+
+        if ((wantOn || speedEase > 1e-4) && radiusEase > 1e-4 && amp > 0.001) {
+          const sR = radiusEase * radiusEase * (3 - 2 * radiusEase);
+          const sV = speedEase * speedEase * (3 - 2 * speedEase);
+          const effAmp = amp * sR;
+          const effSpd = spd * sV;
+          phase += dtSec * effSpd * Math.PI * 2 * 0.35;
+
+          forward.copy(controls.target).sub(camera.position);
+          const dist = forward.length();
+          if (dist > 0.01) {
+            forward.divideScalar(dist);
+            const { point: desiredPivot, lockInstant } = resolveActiveWobblePivot(dist);
+            if (!wobblePivot) {
+              wobblePivot = desiredPivot.clone();
+            } else if (lockInstant) {
+              wobblePivot.copy(desiredPivot);
+            } else {
+              const jumpRatio = wobblePivot.distanceTo(desiredPivot) / Math.max(0.05, dist);
+              if (jumpRatio < 0.35) {
+                wobblePivot.copy(desiredPivot);
+              } else {
+                wobblePivot.lerp(desiredPivot, Math.min(1, dtSec * 14.0));
+              }
+            }
+
+            baseUp.copy(camera.up);
+            camera.lookAt(controls.target);
+            camera.updateMatrixWorld(true);
+            right.set(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+            up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+
+            // Use sin(phase) for yaw & (1 - cos(phase)) * 0.5 for pitch so at phase=0 BOTH are 0!
+            const yawRad = Math.sin(phase) * effAmp;
+            const pitchRad = (1 - Math.cos(phase)) * 0.5 * effAmp;
+            qYaw.setFromAxisAngle(up, yawRad);
+            qPitch.setFromAxisAngle(right, pitchRad);
+            qWobble.multiplyQuaternions(qYaw, qPitch).normalize();
+
+            const P = wobblePivot;
+            newCam.copy(camera.position).sub(P).applyQuaternion(qWobble).add(P);
+            newTgt.copy(controls.target).sub(P).applyQuaternion(qWobble).add(P);
+
+            camDelta.copy(newCam).sub(camera.position);
+            tgtDelta.copy(newTgt).sub(controls.target);
+
+            camera.position.copy(newCam);
+            controls.target.copy(newTgt);
+            camera.up.copy(baseUp).applyQuaternion(qWobble).normalize();
+            camera.lookAt(controls.target);
+            camera.updateMatrixWorld(true);
+            hasActiveDelta = true;
+          }
+        } else if (!wantOn && hasActiveDelta) {
+          commitAtRest();
+        }
+        return res;
+      };
+
+      const cleanup = () => {
+        unwrap();
+        controls.removeEventListener('start', clearStickyOnManualView);
+        delete controls._stickyWobblePivot;
+        delete controls._stickyWobbleInstant;
+        delete controls._unwrapWobble;
+        delete controls._isWobbleActive;
+        delete controls._scaleWobbleDelta;
+        delete controls._wobbleCleanup;
+        controls.update = origUpdate;
+        wobblePivot = null;
+      };
+      controls._wobbleCleanup = cleanup;
+      return cleanup;
+    }
   static createPivotMarker(THREE, scene) {
     const grp = new THREE.Group();
     const ringGeo = new THREE.RingGeometry(0.038, 0.056, 24);
