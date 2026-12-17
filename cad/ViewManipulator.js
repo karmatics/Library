@@ -88,6 +88,8 @@ class ViewManipulator {
       if (CameraOrbitAnimator._running) {
         CameraOrbitAnimator.pauseForInteraction();
       }
+      const ctrls = controller.view?.controls || globalThis._activeSkateboard?.app?.controls;
+      ctrls?._unwrapWobble?.();
       controller._manualControlActive = true;
 
       const wantOrbit = Boolean(keys.ctrl || keys.implicitMode === 'orbit');
@@ -119,26 +121,26 @@ class ViewManipulator {
         controller._lastMetaWorldPoint = null;
       }
     }
+
   static handleControlMouseWheel(controller, event) {
-    this.initStatics();
-    event.preventDefault();
+      this.initStatics();
+      event.preventDefault();
 
-    // Pause instead of stop
-    if (CameraOrbitAnimator._running) {
-      CameraOrbitAnimator.pauseForInteraction();
+      if (CameraOrbitAnimator._running) {
+        CameraOrbitAnimator.pauseForInteraction();
+      }
+      const ctrls = controller.view?.controls || globalThis._activeSkateboard?.app?.controls;
+      ctrls?._unwrapWobble?.();
+
+      const zoomMultiplier = window.ZOOM_FACTOR || this.ZOOM_FACTOR;
+      const ddiagAmount = event.deltaY * zoomMultiplier;
+
+      const transformObj = {
+        ddiag: ddiagAmount,
+        keys: { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey },
+      };
+      TransformView.transform(transformObj, controller.view);
     }
-
-    const zoomMultiplier = window.ZOOM_FACTOR || this.ZOOM_FACTOR;
-    const ddiagAmount = event.deltaY * zoomMultiplier;
-
-    // Update keys to reflect new standard (Ctrl/Cmd for view manipulation)
-    const transformObj = {
-      ddiag: ddiagAmount,
-      keys: { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey },
-    };
-    TransformView.transform(transformObj, controller.view);
-  }
-
 }
 if (typeof window !== 'undefined') window.ViewManipulator = ViewManipulator;
 globalThis.ViewManipulator = ViewManipulator;

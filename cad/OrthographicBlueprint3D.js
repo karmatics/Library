@@ -168,31 +168,45 @@ class OrthographicBlueprint3D {
   }
 
   static parseSvgText(svgText) {
-    const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null;
-    if (!parser) throw new Error('[OrthographicBlueprint3D] DOMParser unavailable.');
+      const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null;
+      if (!parser) throw new Error('[OrthographicBlueprint3D] DOMParser unavailable.');
 
-    const doc = parser.parseFromString(svgText, 'image/svg+xml');
-    let calibration = null;
-    const metaEl = doc.querySelector('metadata#orthographic-calibration') || doc.querySelector('metadata');
-    if (metaEl && metaEl.textContent) {
-      try { calibration = JSON.parse(metaEl.textContent.trim()); } catch (e) {}
-    }
+      const doc = parser.parseFromString(svgText, 'image/svg+xml');
+      let calibration = null;
+      const metaEl = doc.querySelector('metadata#orthographic-calibration') || doc.querySelector('metadata');
+      if (metaEl && metaEl.textContent) {
+        try { calibration = JSON.parse(metaEl.textContent.trim()); } catch (e) {}
+      }
 
-    const viewPolylines = { front: [], top: [], back: [], side: [] };
-    ['front', 'top', 'back', 'side'].forEach((viewName) => {
-      const grp = doc.querySelector(`g[data-view="${viewName}"], g#view-${viewName}`);
-      if (!grp) return;
-      const paths = grp.querySelectorAll('path');
-      paths.forEach((pEl) => {
-        const d = pEl.getAttribute('d');
-        if (!d) return;
-        const polys = this.samplePathPolylines(d, 5);
-        for (const poly of polys) viewPolylines[viewName].push(poly);
+      const viewPolylines = { front: [], top: [], back: [], side: [] };
+      const viewPaths = { front: [], top: [], back: [], side: [] };
+      const viewColors = {};
+
+      ['front', 'top', 'back', 'side'].forEach((viewName) => {
+        const grp = doc.querySelector(`g[data-view="${viewName}"], g#view-${viewName}`);
+        if (!grp) return;
+        const grpFill = grp.getAttribute('fill');
+        const grpStroke = grp.getAttribute('stroke');
+        if (grpFill && grpFill !== 'none') viewColors[viewName] = grpFill;
+        else if (grpStroke && grpStroke !== 'none') viewColors[viewName] = grpStroke;
+
+        const paths = grp.querySelectorAll('path');
+        paths.forEach((pEl) => {
+          const d = pEl.getAttribute('d');
+          if (!d) return;
+          viewPaths[viewName].push({
+            d,
+            fill: pEl.getAttribute('fill') ?? grpFill ?? null,
+            stroke: pEl.getAttribute('stroke') ?? grpStroke ?? null,
+            strokeWidth: parseFloat(pEl.getAttribute('stroke-width') || grp.getAttribute('stroke-width') || '1') || 1
+          });
+          const polys = this.samplePathPolylines(d, 5);
+          for (const poly of polys) viewPolylines[viewName].push(poly);
+        });
       });
-    });
 
-    return { calibration, viewPolylines };
-  }
+      return { calibration, viewPolylines, viewPaths, viewColors };
+    }
 
   static build3DGroup(THREE, parsedOrSvgText, opts = {}) {
       const parsed = typeof parsedOrSvgText === 'string'
@@ -212,6 +226,8 @@ class OrthographicBlueprint3D {
       const totalHeightMM = opts.totalHeightMM || 75.0;
       const truckOffsetZ_MM = opts.truckOffsetZ_MM || 0;
       const normalizeBackHeight = opts.normalizeBackHeight !== false;
+      const showFill = opts.showFill !== false;
+      const fillAlpha = opts.fillAlpha !== undefined ? Number(opts.fillAlpha) : 0.88;
 
       const vCal = cal.views || {
         front: { cx: 880, yBase: 99, yAxle: 347.5 },
@@ -246,6 +262,7 @@ class OrthographicBlueprint3D {
         back:  opts.backColor  ?? 0xfacc15,
         side:  opts.sideColor  ?? 0xf472b6
       };
+      const hexCss = (hexInt) => '#' + Number(hexInt).toString(16).padStart(6, '0');
 
       const root = new THREE.Group();
       root.name = 'OrthographicBlueprint4ViewRoot';
@@ -254,6 +271,102 @@ class OrthographicBlueprint3D {
       const asm = new THREE.Group();
       asm.name = 'OrthographicBlueprint4ViewAsm';
       root.add(asm);
+
+      const makeViewFillQuad = (viewName, label, polys, mapPt) => {
+        if (!showFill || typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
+        const paths = parsed.viewPaths?.[viewName];
+        if (!Array.isArray(paths) || paths.length === 0 || !polys.length) return null;
+
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const poly of polys) {
+          for (const [sx, sy] of poly) {
+            if (sx < minX) minX = sx;
+            if (sy < minY) minY = sy;
+            if (sx > maxX) maxX = sx;
+            if (sy > maxY) maxY = sy;
+          }
+        }
+        if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) return null;
+
+        const pad = 6;
+        minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+        const spanX = maxX - minX;
+        const spanY = maxY - minY;
+        const maxDim = 1536;
+        const scale = Math.min(1.5, maxDim / Math.max(spanX, spanY));
+        const cw = Math.max(16, Math.ceil(spanX * scale));
+        const ch = Math.max(16, Math.ceil(spanY * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.save();
+        ctx.scale(cw / spanX, ch / spanY);
+        ctx.translate(-minX, -minY);
+
+        const fallbackCss = parsed.viewColors?.[viewName] || hexCss(colors[viewName]);
+        for (const item of paths) {
+          const p2d = new Path2D(item.d);
+          if (item.fill !== 'none') {
+            ctx.globalAlpha = fillAlpha;
+            ctx.fillStyle = (item.fill && item.fill !== 'currentColor') ? item.fill : fallbackCss;
+            ctx.fill(p2d, 'evenodd');
+          }
+          if (item.stroke && item.stroke !== 'none') {
+            ctx.globalAlpha = Math.min(1, fillAlpha + 0.1);
+            ctx.strokeStyle = item.stroke === 'currentColor' ? fallbackCss : item.stroke;
+            ctx.lineWidth = Math.max(1.2, item.strokeWidth || 1.2);
+            ctx.stroke(p2d);
+          }
+        }
+        ctx.restore();
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+
+        const p0 = mapPt(minX, minY); // canvas top-left     -> UV (0, 1)
+        const p1 = mapPt(maxX, minY); // canvas top-right    -> UV (1, 1)
+        const p2 = mapPt(maxX, maxY); // canvas bottom-right -> UV (1, 0)
+        const p3 = mapPt(minX, maxY); // canvas bottom-left  -> UV (0, 0)
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute([
+          p0[0], p0[1], p0[2],
+          p1[0], p1[1], p1[2],
+          p2[0], p2[1], p2[2],
+          p3[0], p3[1], p3[2]
+        ], 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute([
+          0, 1,
+          1, 1,
+          1, 0,
+          0, 0
+        ], 2));
+        geo.setIndex([0, 1, 2, 0, 2, 3]);
+        geo.computeVertexNormals();
+
+        const mat = new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          opacity: opts.opacity !== undefined ? opts.opacity : 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          alphaTest: 0.01
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.name = `${label}_Fill`;
+        mesh.userData.cadLayer = 'blueprint_4view';
+        mesh.userData.blueprintView = viewName;
+        mesh.userData.isPickable = false;
+        mesh.raycast = () => {};
+        mesh.renderOrder = 2;
+        asm.add(mesh);
+        return mesh;
+      };
 
       const makeViewSegments = (viewName, label, mapPt) => {
         const polys = parsed.viewPolylines[viewName] || [];
@@ -267,12 +380,15 @@ class OrthographicBlueprint3D {
         }
         if (positions.length === 0) return null;
 
+        // Translucent ~50% filled SVG decal aligned 1:1 with the vector lines
+        makeViewFillQuad(viewName, label, polys, mapPt);
+
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         const mat = new THREE.LineBasicMaterial({
           color: colors[viewName],
           transparent: true,
-          opacity: opts.opacity !== undefined ? opts.opacity : 0.88
+          opacity: opts.opacity !== undefined ? opts.opacity : 0.55
         });
         const segs = new THREE.LineSegments(geo, mat);
         segs.name = label;
