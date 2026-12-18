@@ -2094,113 +2094,123 @@ static ${blockId}() {
   }
 
   _formatInlineTokens(text, depth = 0) {
-      if (!text) return document.createTextNode('');
-      const str = String(text);
-      const frag = document.createDocumentFragment();
-      if (depth > 4) {
-        frag.appendChild(document.createTextNode(str));
-        return frag;
-      }
+        if (!text) return document.createTextNode('');
+        const str = String(text);
+        const frag = document.createDocumentFragment();
+        if (depth > 4) {
+          frag.appendChild(document.createTextNode(str));
+          return frag;
+        }
 
-      const resolveLinkHref = (rawHref) => {
-        if (!rawHref) return '#';
-        if (rawHref.startsWith('http://') || rawHref.startsWith('https://') || rawHref.startsWith('#')) {
+        const resolveLinkHref = (rawHref) => {
+          if (!rawHref) return '#';
+          if (rawHref.startsWith('http://') || rawHref.startsWith('https://') || rawHref.startsWith('#')) {
+            return rawHref;
+          }
+          if (rawHref.startsWith('../') && typeof window !== 'undefined' && window.location) {
+            const tail = rawHref.slice(3);
+            if (window.location.hostname.endsWith('.github.io')) {
+              const user = window.location.hostname.split('.')[0] || 'karmatics';
+              return `https://${user}.github.io/${tail}`;
+            }
+            if (window.location.protocol === 'about:') {
+              try {
+                const pHost = window.parent?.location?.hostname || '';
+                if (pHost.endsWith('.github.io')) {
+                  return `https://${pHost.split('.')[0] || 'karmatics'}.github.io/${tail}`;
+                }
+                if (window.parent?.location?.origin && window.parent.location.origin !== 'null') {
+                  return `${window.parent.location.origin}/${tail}`;
+                }
+              } catch (e) {}
+              return `https://karmatics.github.io/${tail}`;
+            }
+          }
           return rawHref;
-        }
-        if (rawHref.startsWith('../') && typeof window !== 'undefined' && window.location) {
-          const tail = rawHref.slice(3);
-          if (window.location.hostname.endsWith('.github.io')) {
-            const user = window.location.hostname.split('.')[0] || 'karmatics';
-            return `https://${user}.github.io/${tail}`;
+        };
+
+        const tokenRegex = /(\[[^\]]+\]\([^)]+\)|`[^`]+`|https?:\/\/[^\s)<>"'][^\s)<>"'.,;!?]*|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+        const parts = str.split(tokenRegex);
+
+        for (const part of parts) {
+          if (!part) continue;
+
+          if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
+            const linkMatch = part.match(/^\[(.*?)\]\((.*?)\)$/);
+            if (linkMatch) {
+              const resolvedHref = resolveLinkHref(linkMatch[2]);
+              const isHashLink = resolvedHref.startsWith('#');
+              const a = makeElement('a', {
+                href: resolvedHref,
+                target: isHashLink ? null : '_blank',
+                rel: isHashLink ? null : 'noopener noreferrer',
+                className: 'dr-inline-link',
+                style: {
+                  color: 'var(--cad-cyan, #00f2fe)',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: '3px',
+                  fontWeight: '600'
+                },
+                onclick: isHashLink ? (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const targetPage = resolvedHref.replace(/^#\/?/, '').split('/')[0];
+                  if (targetPage && this && typeof this.switchPage === 'function') {
+                    this.switchPage(targetPage, true);
+                  }
+                } : null
+              });
+              a.appendChild(this._formatInlineTokens(linkMatch[1], depth + 1));
+              frag.appendChild(a);
+              continue;
+            }
           }
-          if (window.location.protocol === 'about:') {
-            try {
-              const pHost = window.parent?.location?.hostname || '';
-              if (pHost.endsWith('.github.io')) {
-                return `https://${pHost.split('.')[0] || 'karmatics'}.github.io/${tail}`;
-              }
-              if (window.parent?.location?.origin && window.parent.location.origin !== 'null') {
-                return `${window.parent.location.origin}/${tail}`;
-              }
-            } catch (e) {}
-            return `https://karmatics.github.io/${tail}`;
-          }
-        }
-        return rawHref;
-      };
 
-      const tokenRegex = /(\[[^\]]+\]\([^)]+\)|`[^`]+`|https?:\/\/[^\s)<>"'][^\s)<>"'.,;!?]*|\*\*[^*]+\*\*|\*[^*]+\*)/g;
-      const parts = str.split(tokenRegex);
-
-      for (const part of parts) {
-        if (!part) continue;
-
-        if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
-          const linkMatch = part.match(/^\[(.*?)\]\((.*?)\)$/);
-          if (linkMatch) {
-            const a = makeElement('a', {
-              href: resolveLinkHref(linkMatch[2]),
+          if (/^https?:\/\//.test(part)) {
+            frag.appendChild(makeElement('a', {
+              href: part,
               target: '_blank',
               rel: 'noopener noreferrer',
               className: 'dr-inline-link',
               style: {
                 color: 'var(--cad-cyan, #00f2fe)',
                 textDecoration: 'underline',
-                textUnderlineOffset: '3px',
-                fontWeight: '600'
+                textUnderlineOffset: '3px'
               }
-            });
-            a.appendChild(this._formatInlineTokens(linkMatch[1], depth + 1));
-            frag.appendChild(a);
-            continue;
-          }
-        }
-
-        if (/^https?:\/\//.test(part)) {
-          frag.appendChild(makeElement('a', {
-            href: part,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            className: 'dr-inline-link',
-            style: {
-              color: 'var(--cad-cyan, #00f2fe)',
-              textDecoration: 'underline',
-              textUnderlineOffset: '3px'
+            }, part));
+          } else if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+            const innerCode = part.slice(1, -1);
+            if (/^(?:\.\.\/|https?:\/\/)/.test(innerCode)) {
+              frag.appendChild(makeElement('a', {
+                href: resolveLinkHref(innerCode),
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                className: 'dr-inline-link',
+                style: {
+                  color: 'var(--cad-cyan, #00f2fe)',
+                  fontFamily: 'var(--dr-font-mono)',
+                  fontSize: '0.9em',
+                  textDecoration: 'underline'
+                }
+              }, innerCode));
+            } else {
+              frag.appendChild(makeElement('code', { className: 'dr-inline-code' }, innerCode));
             }
-          }, part));
-        } else if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
-          const innerCode = part.slice(1, -1);
-          if (/^(?:\.\.\/|https?:\/\/)/.test(innerCode)) {
-            frag.appendChild(makeElement('a', {
-              href: resolveLinkHref(innerCode),
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              className: 'dr-inline-link',
-              style: {
-                color: 'var(--cad-cyan, #00f2fe)',
-                fontFamily: 'var(--dr-font-mono)',
-                fontSize: '0.9em',
-                textDecoration: 'underline'
-              }
-            }, innerCode));
+          } else if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+            const strongEl = makeElement('strong', { className: 'dr-inline-strong' });
+            strongEl.appendChild(this._formatInlineTokens(part.slice(2, -2), depth + 1));
+            frag.appendChild(strongEl);
+          } else if (part.startsWith('*') && part.endsWith('*') && part.length >= 2) {
+            const emEl = makeElement('em', { className: 'dr-inline-em' });
+            emEl.appendChild(this._formatInlineTokens(part.slice(1, -1), depth + 1));
+            frag.appendChild(emEl);
           } else {
-            frag.appendChild(makeElement('code', { className: 'dr-inline-code' }, innerCode));
+            frag.appendChild(document.createTextNode(part));
           }
-        } else if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
-          const strongEl = makeElement('strong', { className: 'dr-inline-strong' });
-          strongEl.appendChild(this._formatInlineTokens(part.slice(2, -2), depth + 1));
-          frag.appendChild(strongEl);
-        } else if (part.startsWith('*') && part.endsWith('*') && part.length >= 2) {
-          const emEl = makeElement('em', { className: 'dr-inline-em' });
-          emEl.appendChild(this._formatInlineTokens(part.slice(1, -1), depth + 1));
-          frag.appendChild(emEl);
-        } else {
-          frag.appendChild(document.createTextNode(part));
         }
-      }
 
-      return frag;
-    }
+        return frag;
+      }
   openElementDiscussion(pageId, blockId, targetEl) {
     const dossierId = this.options?.dossierId || this.brandTitle || 'Dossier';
     const anchorThreadId = `thread_${dossierId}_${pageId}_${blockId}`.replace(/[^a-zA-Z0-9_-]/g, '_');

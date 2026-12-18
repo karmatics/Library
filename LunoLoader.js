@@ -90,118 +90,142 @@ class LunoLoader {
   }
 
   static async loadApp(containerId) {
-            try {
-              var cId = containerId || 'app-container';
-              var meta = null;
+      try {
+        var cId = containerId || 'app-container';
+        var meta = null;
 
-              var base = window.location.origin + window.location.pathname;
-              if (!base.endsWith('/')) {
-                base = base.substring(0, base.lastIndexOf('/') + 1);
-              }
+        var base = window.location.origin + window.location.pathname;
+        if (!base.endsWith('/')) {
+          base = base.substring(0, base.lastIndexOf('/') + 1);
+        }
 
-              try {
-                var res = await fetch(base + 'luno.json?v=' + Date.now());
-                if (res.ok) meta = await res.json();
-              } catch (e) {}
+        try {
+          var res = await fetch(base + 'luno.json?v=' + Date.now());
+          if (res.ok) meta = await res.json();
+        } catch (e) {}
 
-              if (!meta) {
-                try {
-                  var resFallback = await fetch('./luno.json?v=' + Date.now());
-                  if (resFallback.ok) meta = await resFallback.json();
-                } catch (e2) {}
-              }
+        if (!meta) {
+          try {
+            var resFallback = await fetch('./luno.json?v=' + Date.now());
+            if (resFallback.ok) meta = await resFallback.json();
+          } catch (e2) {}
+        }
 
-              if (!meta) {
-                throw new Error('Could not load luno.json for application.');
-              }
+        if (!meta) {
+          throw new Error('Could not load luno.json for application.');
+        }
 
-              LunoLoader._activeMeta = meta;
+        LunoLoader._activeMeta = meta;
+        globalThis.__LUNO_APP_META__ = meta;
 
-              if (typeof document !== 'undefined' && (meta.title || meta.name)) {
-                document.title = meta.title || meta.name;
-              }
+        if (typeof document !== 'undefined' && (meta.title || meta.name)) {
+          document.title = meta.title || meta.name;
+        }
 
-              const statusMsg = document.getElementById('aardvark-boot-msg');
-              const updateBootStatus = (txt) => {
-                if (statusMsg) statusMsg.textContent = txt;
-              };
+        const statusMsg = document.getElementById('aardvark-boot-msg');
+        const updateBootStatus = (txt) => {
+          if (statusMsg) statusMsg.textContent = txt;
+        };
 
-              var rawLibs = Array.isArray(meta.library) ? meta.library : [];
-              var libs = [];
-              for (var li = 0; li < rawLibs.length; li++) {
-                if (rawLibs[li] === 'AccuDrawManipulator.js') {
-                  libs.push(
-                    'manipulator/AccuDrawContextHints.js',
-                    'manipulator/RelativeFrame3D.js',
-                    'manipulator/TwoBoneIKSolver3D.js',
-                    'manipulator/PlaneFlipper3D.js',
-                    'manipulator/AxisGesture3D.js',
-                    'manipulator/Dial3D.js',
-                    'manipulator/ScaleHandles3D.js'
-                  );
-                }
-                libs.push(rawLibs[li]);
-              }
-              var libUrls = Array.from(new Set(libs)).map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
-
-              var styles = Array.isArray(meta.styles) ? meta.styles : [];
-              for (var s = 0; s < styles.length; s++) {
-                var styleUrl = LunoLoader.resolveScriptUrl(styles[s]);
-                LunoLoader.loadStylesheet(styleUrl);
-              }
-
-              updateBootStatus('Loading core libraries...');
-              await LunoLoader.loadScriptsInOrder(libUrls);
-
-              if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
-                DomBasics.run();
-              }
-
-              var scripts = Array.isArray(meta.main) ? meta.main : [];
-              var mainUrls = scripts.map(s => LunoLoader.resolveScriptUrl(s));
-
-              updateBootStatus('Loading player interface...');
-              await LunoLoader.loadScriptsInOrder(mainUrls, (cur, total) => {
-                updateBootStatus(`Loading player components (${cur}/${total})...`);
-              });
-
-              try {
-                await LunoLoader.applyPatchLog(meta.name);
-              } catch (plErr) {}
-
-              var entry = meta.entrypoint || {};
-              var clsName = entry.class || meta.mainClass || 'Main';
-              var mthName = entry.method || 'run';
-
-              var EntryClass = globalThis[clsName] || window[clsName];
-              if (!EntryClass) {
-                throw new Error('Entrypoint class [' + clsName + '] not found in loaded scope.');
-              }
-
-              var container = document.getElementById(cId) || document.body;
-              var inst = new EntryClass();
-
-              updateBootStatus('Launching...');
-              if (typeof inst[mthName] === 'function') {
-                await inst[mthName]({ container: container, meta: meta });
-              } else if (typeof EntryClass[mthName] === 'function') {
-                await EntryClass[mthName]({ container: container, meta: meta });
-              }
-
-              if (meta.universalComments) {
-                LunoLoader.ensureCommentsLoaded().then(() => {
-                  if (typeof UniversalCommentsOverlay !== 'undefined') {
-                    UniversalCommentsOverlay.attach(container, { dossierId: meta.name, pageId: 'overview' });
-                  }
-                }).catch(() => {});
-              }
-
-            } catch (err) {
-              console.error('[LunoLoader Exception]', err);
-              var box = document.getElementById(containerId || 'app-container') || document.body;
-              box.innerHTML = '<div style="padding:1.5rem; background:#2c080a; color:#ff7b72; border:2px solid #f85149; border-radius:8px; font-family:monospace; margin:1rem;"><h3>⚠️ Application Load Error</h3><pre>' + err.message + '\n' + (err.stack || '') + '</pre></div>';
-            }
+        var rawLibs = Array.isArray(meta.library) ? meta.library : [];
+        var libs = [];
+        for (var li = 0; li < rawLibs.length; li++) {
+          if (rawLibs[li] === 'AccuDrawManipulator.js') {
+            libs.push(
+              'manipulator/AccuDrawContextHints.js',
+              'manipulator/RelativeFrame3D.js',
+              'manipulator/TwoBoneIKSolver3D.js',
+              'manipulator/PlaneFlipper3D.js',
+              'manipulator/AxisGesture3D.js',
+              'manipulator/Dial3D.js',
+              'manipulator/ScaleHandles3D.js'
+            );
           }
+          libs.push(rawLibs[li]);
+        }
+
+        var isLunoCore = (meta.name === 'Luno' || meta.type === 'luno-core');
+        if (!isLunoCore && !libs.includes('LunoAppBridge.js')) {
+          libs.push('LunoAppBridge.js');
+        }
+
+        var libUrls = Array.from(new Set(libs)).map(lib => LunoLoader.resolveScriptUrl('Library/' + lib));
+
+        var styles = Array.isArray(meta.styles) ? meta.styles : [];
+        for (var s = 0; s < styles.length; s++) {
+          var styleUrl = LunoLoader.resolveScriptUrl(styles[s]);
+          LunoLoader.loadStylesheet(styleUrl);
+        }
+
+        updateBootStatus('Loading core libraries...');
+        await LunoLoader.loadScriptsInOrder(libUrls);
+
+        if (typeof DomBasics !== 'undefined' && typeof DomBasics.run === 'function') {
+          DomBasics.run();
+        }
+
+        var scripts = Array.isArray(meta.main) ? meta.main : [];
+        var mainUrls = scripts.map(s => LunoLoader.resolveScriptUrl(s));
+
+        updateBootStatus('Loading player interface...');
+        await LunoLoader.loadScriptsInOrder(mainUrls, (cur, total) => {
+          updateBootStatus(`Loading player components (${cur}/${total})...`);
+        });
+
+        try {
+          await LunoLoader.applyPatchLog(meta.name);
+        } catch (plErr) {}
+
+        var entry = meta.entrypoint || {};
+        var clsName = entry.class || meta.mainClass || 'Main';
+        var mthName = entry.method || 'run';
+
+        var EntryClass = globalThis[clsName] || window[clsName];
+        if (!EntryClass) {
+          throw new Error('Entrypoint class [' + clsName + '] not found in loaded scope.');
+        }
+
+        var container = document.getElementById(cId) || document.body;
+        var inst = new EntryClass();
+
+        LunoLoader._activeInstance = inst;
+        LunoLoader._activeContainer = container;
+        globalThis.__LUNO_APP_INSTANCE__ = inst;
+
+        updateBootStatus('Launching...');
+        if (typeof inst[mthName] === 'function') {
+          await inst[mthName]({ container: container, meta: meta });
+        } else if (typeof EntryClass[mthName] === 'function') {
+          await EntryClass[mthName]({ container: container, meta: meta });
+        }
+
+        if (!isLunoCore && typeof globalThis.LunoAppBridge !== 'undefined') {
+          try {
+            globalThis.LunoAppBridge.attach({
+              project: meta.name || clsName,
+              meta: meta,
+              instance: inst,
+              container: container
+            });
+          } catch (bridgeErr) {
+            console.warn('[LunoLoader] LunoAppBridge attach warning:', bridgeErr);
+          }
+        }
+
+        if (meta.universalComments) {
+          LunoLoader.ensureCommentsLoaded().then(() => {
+            if (typeof UniversalCommentsOverlay !== 'undefined') {
+              UniversalCommentsOverlay.attach(container, { dossierId: meta.name, pageId: 'overview' });
+            }
+          }).catch(() => {});
+        }
+
+      } catch (err) {
+        console.error('[LunoLoader Exception]', err);
+        var box = document.getElementById(containerId || 'app-container') || document.body;
+        box.innerHTML = '<div style="padding:1.5rem; background:#2c080a; color:#ff7b72; border:2px solid #f85149; border-radius:8px; font-family:monospace; margin:1rem;"><h3>⚠️ Application Load Error</h3><pre>' + err.message + '\n' + (err.stack || '') + '</pre></div>';
+      }
+    }
   static renderEmergencyCockpit(containerId, missingClass, meta) {
     const container = document.getElementById(containerId) || document.body;
     container.innerHTML = `
